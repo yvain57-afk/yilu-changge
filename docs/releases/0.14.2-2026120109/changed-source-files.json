@@ -1,0 +1,67 @@
+{
+  "baseline": "0.14.1 / 2026120108",
+  "candidate": "build/wechat-0.14.2-2026120109-r2",
+  "currentFingerprint": "1aba3375972e20be7e6c6214a913d7fcc6b57bb42f7623036869e331ea76c2fc",
+  "files": [
+    {
+      "path": "assets/scripts/Platform.ts",
+      "bytes": 13137,
+      "beforeSHA256": "84f62e7883d39dddd1504798148440b3e607827e46e057f004b5c0b1e6dc92fa",
+      "sha256": "56f3ea57777aa45a811a45a9e42bb8b8d63870ef3f017a5e8563f8515b251ead"
+    },
+    {
+      "path": "assets/scripts/PlatformStorage.ts.meta",
+      "bytes": 171,
+      "beforeSHA256": null,
+      "sha256": "e44402ccf261c3bc40356f36fe16a7cfb307cb7b340d01568123dc674341e715"
+    },
+    {
+      "path": "assets/scripts/PlatformStorage.ts",
+      "bytes": 1031,
+      "beforeSHA256": null,
+      "sha256": "13fdb6d28d544f61f6695e951579e4defb9db68e78fa8d3ff5fe274cbfd2ad8b"
+    },
+    {
+      "path": "assets/scripts/ui/PresentationAssets.ts",
+      "bytes": 7463,
+      "beforeSHA256": "2bda6d3f8c6e8396bcd7e508e4a6108885ab6ffe9ca2c59e9630d598ab0d1744",
+      "sha256": "47a1d207299858af163e1c901a0b601670beb608f68afa7240ce132193200793"
+    },
+    {
+      "path": "assets/scripts/formal/FormalGame.ts",
+      "bytes": 92139,
+      "beforeSHA256": "a4a06857dde5004711e5dfa711173ac7c0e772c0a790a2e1970e276b569944a7",
+      "sha256": "2fbdf436a0eb3ce507629d763908c86dc0d10a7c712b43a23804cc1ec6f0da80"
+    },
+    {
+      "path": "assets/scripts/formal/NativePaint.ts",
+      "bytes": 35603,
+      "beforeSHA256": "cc361dbbcbf490954c55ff592f496b3f9f96bc6887b2bdcc3804ed748d7c81dc",
+      "sha256": "f0de36e3795706b4ea2a12955c696c94a0471b0e1729d8c08cab3dab08da2781"
+    },
+    {
+      "path": "assets/scripts/formal/ResourcePlan.ts",
+      "bytes": 1793,
+      "beforeSHA256": null,
+      "sha256": "c8aa67078027e5d0cd29faf5eebf8114ea3d7ab469a72d7994095daa7cbb397b"
+    },
+    {
+      "path": "assets/scripts/formal/NightWatchView.ts",
+      "bytes": 30615,
+      "beforeSHA256": "b6662612208d0b8bad18987f3311fe0b68fb940768a86342cee80bca885b8fbd",
+      "sha256": "3bcb04145c2a2d91de57b873a93846e8482fed8fa6896a4f18137664fba41da6"
+    },
+    {
+      "path": "assets/scripts/formal/ResourcePlan.ts.meta",
+      "bytes": 171,
+      "beforeSHA256": null,
+      "sha256": "a4636d572ae9dc0b38f3fe8dda3a4e3f93ce686a8ef493d4e73380b2cc825a75"
+    },
+    {
+      "path": "assets/scripts/formal/NightWatchControls.ts",
+      "bytes": 3298,
+      "beforeSHA256": "9c1658ee63b93036f6fd2deb15cae01779a6957f1d0e1a253ab7e790affc291d",
+      "sha256": "92da9f3d1927607d35472f97155599843d537f71f56567a4534e4c5eec19317d"
+    }
+  ]
+}

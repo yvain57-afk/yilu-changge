@@ -1,3 +1,8 @@
+import {NIGHT_ALLY_ART} from './NightAllyArt';
+import {NIGHT_PROPS_ART} from './NightPropsArt';
+import {NIGHT_ACTOR_ART} from './NightActorArt';
+import {NIGHT_MOUNT_ART} from './NightMountArt';
+import {NIGHT_ARENA_ART} from './NightArenaArt';
 import {BATTLE_FEEL_RANGED_ART} from './BattleFeelRangedArt';
 import {BATTLE_FEEL_ENEMY_ART} from './BattleFeelEnemyArt';
 import {BATTLE_FEEL_ART} from './BattleFeelArt';
@@ -38,3 +43,16 @@ Object.assign(MANIFEST.frames,BATTLE_FEEL_ENEMY_ART.frames);
 
 Object.assign(MANIFEST.sheets,BATTLE_FEEL_RANGED_ART.sheets);
 Object.assign(MANIFEST.frames,BATTLE_FEEL_RANGED_ART.frames);
+
+Object.assign(MANIFEST.sheets,NIGHT_ACTOR_ART.sheets);
+Object.assign(MANIFEST.frames,NIGHT_ACTOR_ART.frames);
+Object.assign(MANIFEST.sheets,NIGHT_MOUNT_ART.sheets);
+Object.assign(MANIFEST.frames,NIGHT_MOUNT_ART.frames);
+Object.assign(MANIFEST.sheets,NIGHT_ARENA_ART.sheets);
+Object.assign(MANIFEST.frames,NIGHT_ARENA_ART.frames);
+
+Object.assign(MANIFEST.sheets,NIGHT_PROPS_ART.sheets);
+Object.assign(MANIFEST.frames,NIGHT_PROPS_ART.frames);
+
+Object.assign(MANIFEST.sheets,NIGHT_ALLY_ART.sheets);
+Object.assign(MANIFEST.frames,NIGHT_ALLY_ART.frames);

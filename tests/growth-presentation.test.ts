@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drawMomentumStatus,drawGrowthImpact,drawGrowthPickup,drawGrowthStatus,GROWTH_PICKUP_SECONDS,GrowthPaint} from '../assets/scripts/formal/GrowthPresentation';
+import {drawMomentumStatus,drawGrowthImpact,drawGrowthPickup,drawGrowthStatus,GROWTH_PICKUP_SECONDS,growthStatusHeight,GrowthPaint} from '../assets/scripts/formal/GrowthPresentation';
 import {MANIFEST} from '../assets/scripts/formal/manifest';
 
 /** Strict supported-surface probe: a Canvas-only method fails immediately. */
@@ -27,10 +27,10 @@ function surface(){
 test('pickup card respects narrow screens, wraps detail and fits atlas icons',()=>{
  for(const W of [320,360,402,430])for(const icon of ['g_tr_taiping','g_icon_spear',null]){
   const d=surface();drawGrowthPickup(d.p,{W,y:180,age:1,title:'太平要术 · 连锁雷觉醒',detail:'每三次出招连锁命中三名附近敌人，本局伤害增加百分之二十四',icon,color:'#96E8F5'});
-  const w=Math.min(W-108,270),x=(W-w)/2;
+  const w=Math.min(W-96,248),x=(W-w)/2;
   assert.ok(d.texts.length>=2&&d.texts.length<=3);
-  for(const t of d.texts){assert.ok(t.x>=x+12);assert.ok(t.x+t.width<=x+w-12+.01,JSON.stringify({W,t}));}
-  for(const f of d.frames){assert.ok(f.w<=29+.01&&f.h<=29+.01);assert.ok(f.x-f.w/2>=x+12);}
+  for(const t of d.texts){assert.ok(t.x>=x+10);assert.ok(t.x+t.width<=x+w-10+.01,JSON.stringify({W,t}));}
+  for(const f of d.frames){assert.ok(f.w<=22+.01&&f.h<=22+.01);assert.ok(f.x-f.w/2>=x+10);}
   assert.ok(d.drawCalls<=9);assert.equal(d.depth,0);
  }
 });
@@ -40,15 +40,18 @@ test('reward receipts disappear at expiry and restore renderer state',()=>{
   const d=surface();drawGrowthPickup(d.p,{W:360,y:150,age,title:'升阶',detail:'攻击增强',icon:null,color:'#F6D78D'});assert.equal(d.drawCalls,0);
  }
  const d=surface();d.p.globalAlpha=.4;
- drawGrowthPickup(d.p,{W:360,y:150,age:.075,title:'强攻',detail:'全军伤害 +12%',icon:'unknown',color:'#F6D78D'});
+ drawGrowthPickup(d.p,{W:360,y:150,age:.06,title:'强攻',detail:'全军伤害 +12%',icon:'unknown',color:'#F6D78D'});
  assert.ok(d.texts.every(t=>Math.abs(t.alpha-.2)<1e-8));assert.equal(d.p.globalAlpha,.4);assert.equal(d.p.globalCompositeOperation,'source-over');assert.equal(d.depth,0);
 });
 
-test('growth status shows real numeric bonuses and bounded passive labels',()=>{
+test('growth status collapses to a single slim row without effects and expands cleanly with passives',()=>{
+ assert.equal(growthStatusHeight(false),22);assert.equal(growthStatusHeight(true),34);
  for(const W of [320,360,402]){
+  const slim=surface();drawGrowthStatus(slim.p,{W,y:110,damage:1.12,speed:1,shield:1,effects:[]});
+  assert.equal(slim.texts.length,1);assert.match(slim.texts[0].text,/攻\+12%/);
   const d=surface();drawGrowthStatus(d.p,{W,y:110,damage:1.36,speed:1.12,shield:4,effects:['thunder','flame','blade','thunder'],generalName:'赵云'});
   assert.equal(d.texts.length,2);assert.match(d.texts[0].text,/攻\+36%/);assert.match(d.texts[0].text,/速\+12%/);assert.match(d.texts[0].text,/护盾4/);
-  for(const t of d.texts)assert.ok(t.x>=58&&t.x+t.width<=W-16);
+  for(const t of d.texts)assert.ok(t.x>=58&&t.x+t.width<=W-14);
   assert.equal(d.texts[1].text.split('连锁雷').length,2);
   assert.ok(d.drawCalls<=4);assert.equal(d.depth,0);
  }
@@ -69,9 +72,21 @@ test('resolved-hit effects have deterministic bounded geometry and no stale draw
 
 test('momentum strip clears treasure slots and bounds both text and meter on narrow screens',()=>{
  for(const W of [320,360,402])for(const active of [false,true]){
-  const d=surface();drawMomentumStatus(d.p,{W,y:110,active,remaining:7.9,charge:11,combo:300});
+  const d=surface();drawMomentumStatus(d.p,{W,y:135,active,remaining:7.9,charge:11,combo:300});
   for(const t of d.texts)assert.ok(t.x>54&&t.x+t.width<=W-8);
-  for(const p of d.paths)assert.ok(p.x>54&&p.x<=W-8&&p.y>=155&&p.y<=178);
-  assert.equal(d.depth,0);assert.ok(d.drawCalls<=3);
+  for(const p of d.paths)assert.ok(p.x>54&&p.x<=W-8&&p.y>=135&&p.y<=153);
+  assert.equal(d.depth,0);assert.ok(d.drawCalls<=4);
  }
+});
+
+test('a high combo has a short number bounce that reduced motion suppresses',()=>{
+ const o={W:320,y:135,active:true,remaining:5,charge:0,combo:12};
+ const during=surface(),reduced=surface(),after=surface();
+ drawMomentumStatus(during.p,{...o,comboAge:.12});
+ drawMomentumStatus(reduced.p,{...o,comboAge:.12,reducedMotion:true});
+ drawMomentumStatus(after.p,{...o,comboAge:.30});
+ assert.equal(during.texts[1].text,'12');
+ assert.ok(during.texts[1].width>reduced.texts[1].width);
+ assert.ok(during.texts[1].y<reduced.texts[1].y);
+ assert.deepEqual(reduced.texts,after.texts);
 });

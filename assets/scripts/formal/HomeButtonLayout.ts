@@ -18,7 +18,7 @@ export function validateHomeButtonConfig(value:unknown):HomeButtonConfig {
 export function homeButtonLayout(W:number,H:number,top:number,bottom:number,reward=false,config:HomeButtonConfig=HOME_BUTTON_CONFIG){
   const layout=homeLayout(W,H,top,bottom,reward),w=Math.min(W-32,Math.max(144,(W-32)*config.widthPercent/100)),h=config.height;
   const x=Math.max(16,Math.min(W-16-w,(W-w)/2+config.offsetX));
-  const y=Math.max(top,Math.min(layout.navY-h-8,layout.actionY+config.offsetY));
+  const y=Math.max(top,Math.min(layout.nightY-h-8,layout.actionY+config.offsetY));
   // Gold button has 14px upper/lower insets. Keep the label inside its drawable content.
   const fontSize=Math.min(config.fontSize,Math.floor((h-28)/1.2));
   return{x,y,w,h,fontSize};

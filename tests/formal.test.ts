@@ -24,7 +24,44 @@ test('Mengde halves only the next eligible negative gate until cooldown',()=>{co
 test('army volleys originate behind hero, use own armament and real damage',()=>{const {b}=fresh();isolated(b);const s=b.state;s.arms='repeater';s.volleyT=0;s.ents=[{id:1,type:'crate',kind:'grain',x:0,d:18,hp:100,max:100,open:0,hitT:0}];ticks(b,1);assert.equal(s.arrows.length,6);assert.ok(s.arrows.every((a:any)=>a.sz<0&&a.arms==='repeater'));ticks(b,70);assert.ok(s.ents[0].hp<100);assert.ok(s.stats.arrowsHit>0);});
 test('no unearned support, ally or locked treasure can be deployed from corrupt selections',()=>{const {s}=fresh();s.data.companions=['cao','zhao'];s.data.support='hua';s.data.slots.ma='chitu';assert.deepEqual(s.loadout().companions,[]);assert.equal(s.loadout().support,null);assert.equal(s.loadout().treasures.ma,null);});
 test('replay routes keep every unlocked weapon reachable across twenty chapters',()=>{const pool=Object.keys(WEAPON_DATA),found=new Set(routeFor(9,pool,[]).filter(e=>e.kind==='weapon').map(e=>e.gives));for(let i=0;i<CHAPTERS.length;i++)for(const e of routeFor(i,pool,[]))if(e.kind==='weapon')found.add(e.gives);assert.deepEqual([...found].sort(),pool.sort());assert.equal(routeFor(1,['spear'],[]).find(e=>e.type==='cameo')?.person,'lubu');assert.equal(routeFor(8,pool,[]).filter(e=>e.type==='cameo').length,3);});
-test('owner resonance activates once per run and does not rearm after weapon swaps',()=>{const {s}=fresh();s.data.captures=['zhang'];s.data.companions=['zhang'];s.data.weapons.push('shemao');const b=createBattle({chapter:0,lineup:s.loadout()});isolated(b);assert.equal(b.state.weapon,'spear');ticks(b,120);assert.equal(b.state.resUsed.zhang,true);assert.equal(b.state.log.filter((e:any)=>e.kind==='resonance').length,1);b.state.weapon='shemao';ticks(b,120);b.state.weapon='spear';ticks(b,120);b.state.weapon='shemao';ticks(b,120);assert.equal(b.state.log.filter((e:any)=>e.kind==='resonance').length,1);});
+test('owner resonance activates once per run and does not rearm after weapon swaps',()=>{
+ const {s}=fresh();
+ for(let chapter=0;chapter<8;chapter++){
+  const c=CHAPTERS[chapter];
+  assert.ok(s.settle({id:c.id,chapter,won:true,troops:30,defeatedBossId:c.boss,defeatedOfficerIds:c.enemy}));
+ }
+ assert.ok(s.equipCompanion('zhang'));
+ assert.ok(s.selectWeapon('shemao'));
+ const b=createBattle({chapter:8,lineup:s.loadout()});
+ isolated(b);
+ assert.equal(b.state.weapon,'shemao');
+ ticks(b,120);
+ assert.equal(b.state.resUsed.zhang,true);
+ const releases=()=>b.state.log.filter(e=>e.kind==='resonance').length;
+ assert.equal(releases(),1);
+ for(const weapon of ['spear','shemao']){
+  crate(b,'weapon',weapon);
+  assert.equal(b.state.weapon,weapon);
+  ticks(b,120);
+  assert.equal(releases(),1);
+ }
+});
+test('a trial companion starts without resonance and equips its owner weapon when the chest actually opens',()=>{
+ const {s,b}=fresh();
+ assert.equal(s.selectWeapon('qinggang'),false);
+ isolated(b);
+ crate(b,'general','zhao');
+ ticks(b,120);
+ assert.ok(b.state.companions[0].attackN>0);
+ assert.equal(b.state.companions[0].weaponId,null);
+ assert.equal(b.state.resUsed.zhao,undefined);
+ crate(b,'weapon','qinggang');
+ ticks(b,120);
+ assert.equal(b.state.companions[0].weaponId,'qinggang');
+ assert.equal(b.state.resUsed.zhao,true);
+ assert.equal(b.state.log.filter(e=>e.kind==='resonance').length,1);
+ assert.equal(s.data.weapons.includes('qinggang'),false);
+});
 test('alliance weapon bonus works with no companion or support deployment',()=>{const make=(allies:string[])=>{const {s}=fresh();s.data.allies=allies;const b=createBattle({chapter:0,lineup:s.loadout()});isolated(b);b.state.weapon='yitian';b.state.show=0;b.state.atkT=.175;ticks(b,1);return b.state.waves[0].dmg;};assert.equal(make(['cao']),make([])*1.5);});
 test('boss recovery takes double actual damage without overkill',()=>{function damage(phase:string){const {b}=fresh();isolated(b);const s=b.state;s.boss={person:'jiao',name:'张角',hp:100,max:100,trail:100,phase,pt:0,band:[-1,0],z:2,hit:0,flags:4,flagFx:[],cycleN:0};s.minT=100;s.waves=[{source:'hero',x:0,x0:0,z:1,prevZ:1,z0:1,speed:100,range:50,t:0,hits:new Set(),pierce:1,dmg:10,hw:.2}];ticks(b,1);return 100-s.boss.hp;}assert.equal(damage('rec'),damage('idle')*2);});
 test('Dilu edge evade prevents a hit once and respects fifteen second cooldown',()=>{const {b}=fresh();isolated(b);const s=b.state;s.slots.ma={id:'dilu',used:false,st:'worn'};s.heroX=s.targetX=.49;s.boss={person:'jiao',name:'张角',hp:100,max:100,trail:100,phase:'strike',pt:0,band:[-.5,.5],z:17,hit:0,flags:4,flagFx:[],cycleN:0};s.minT=100;const hit=()=>{s.waves=[{boss:true,x:0,z:.2,z0:17,speed:-40,t:0,hits:new Set(),range:99}];ticks(b,1);};hit();assert.equal(s.troops,30);assert.ok(s.mountReady>14);s.heroX=s.targetX=.49;hit();assert.equal(s.troops,20);});

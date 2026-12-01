@@ -6,17 +6,21 @@ import { WindowMetrics, UiRect } from './ui/UiLayout';
 import { Growth } from './core/growth';
 import { Campaign } from './core/campaign';
 import { Book, Storage } from './core/save';
+import {platformStorage} from './PlatformStorage';
 declare const wx: any;
+const gameShareCard=()=>({title:'一将成军｜左右走位，带兵破阵',toCurrentGroup:false});
 /** The only platform-specific boundary. No network, identity, analytics or commerce. */
 export class Platform {
- tactics:Tactics; growth:Growth; private metricsCache:WindowMetrics|null=null; private metricsRevision=0; private windowChanged=()=>{this.metricsCache=null;this.metricsRevision++;}; readonly bgmEnabled=true; campaign:Campaign; book: Book; music: AudioSource|null=null; private effects:Record<string,AudioSource>={};private mixer=new WeaponSoundMixer(this.effects);private legacySoundId=0;private effectLast:Record<string,number>={};private active=false; clips:Record<string,AudioClip>={}; hidden=false;private score=new MusicDirector({crossfade:!(typeof wx!=='undefined'&&typeof wx.createInnerAudioContext==='function'),recoverStart:typeof wx!=='undefined'&&typeof wx.createInnerAudioContext==='function'});private retriedBattleMusic=false;private musicFailures:string[]=[];private musicSources:Record<string,AudioSource>={}; private loadPromise:Promise<void>|null=null; private disposed=false; private effectTimes:number[]=[]; private audioCounters={played:0,suppressedBusy:0,suppressedRate:0,suppressedBudget:0,loadFailures:0};
+ static storage(legacyStringsOnly=false):Storage{return platformStorage(()=>typeof wx!=='undefined'?wx:null,()=>sys.isBrowser?window.localStorage:sys.localStorage,legacyStringsOnly);}
+ tactics:Tactics; growth:Growth; private metricsCache:WindowMetrics|null=null; private metricsRevision=0; private windowChanged=()=>{this.metricsCache=null;this.metricsRevision++;}; readonly bgmEnabled=true; campaign:Campaign; book: Book; music: AudioSource|null=null; private effects:Record<string,AudioSource>={};private mixer=new WeaponSoundMixer(this.effects);private legacySoundId=0;private effectLast:Record<string,number>={};private active=false; clips:Record<string,AudioClip>={}; hidden=false;private score=new MusicDirector({crossfade:!(typeof wx!=='undefined'&&typeof wx.createInnerAudioContext==='function'),recoverStart:typeof wx!=='undefined'&&typeof wx.createInnerAudioContext==='function'});private retriedBattleMusic=false;private musicFailures:string[]=[];private musicSources:Record<string,AudioSource>={}; private loadPromise:Promise<void>|null=null; private disposed=false; private clipLoads=new Map<string,Promise<AudioClip|null>>();private battleLoaded=false; private effectTimes:number[]=[]; private audioCounters={played:0,suppressedBusy:0,suppressedRate:0,suppressedBudget:0,loadFailures:0};
  private onHide=()=>{this.hidden=true;this.active=false;this.score.suspend();this.stopEffects();this.pause();};
  private visibility=()=>{if(typeof document!=='undefined'&&document.hidden)this.onHide();else this.onShow();};
  private blur=()=>this.onHide();
  private onShow=()=>{this.hidden=false;this.windowChanged(); /* Refresh safe area; explicit continue is still required. */};
+ private shareMenuRegistered=false;
  constructor(private root:Node,private pause:()=>void,protectLegacy=false){
   // Native browser storage preserves errors; Cocos may replace unavailable storage with silent no-ops.
-  const storage:Storage={getItem:k=>{if(typeof wx!=='undefined'&&wx.getStorageSync){const v=wx.getStorageSync(k);return typeof v==='string'&&v?v:null;}return (sys.isBrowser?window.localStorage:sys.localStorage).getItem(k);},setItem:(k,v)=>{if(typeof wx!=='undefined'&&wx.setStorageSync)wx.setStorageSync(k,v);else (sys.isBrowser?window.localStorage:sys.localStorage).setItem(k,v);}};
+  const storage=Platform.storage(true);
   // Formal mode reads legacy settings but every legacy helper writes to a separate shadow key.
   // In particular Campaign's eager constructor persist must never rewrite the original record.
   const scoped:Storage=protectLegacy?{getItem:k=>storage.getItem('formal-platform:'+k)??storage.getItem(k),setItem:(k,v)=>storage.setItem('formal-platform:'+k,v)}:storage;
@@ -24,6 +28,20 @@ export class Platform {
   game.on(EngineGame.EVENT_HIDE,this.onHide);game.on(EngineGame.EVENT_SHOW,this.onShow);
   if(sys.isBrowser){window.addEventListener('resize',this.windowChanged);document.addEventListener('visibilitychange',this.visibility);window.addEventListener('blur',this.blur);window.addEventListener('focus',this.onShow);}
   if(typeof wx!=='undefined'){wx.onWindowResize?.(this.windowChanged);wx.onHide?.(this.onHide);wx.onShow?.(this.onShow);}
+ }
+ get canShareGame(){return !this.disposed&&typeof wx!=='undefined'&&typeof wx.shareAppMessage==='function';}
+ enableGameShareMenu(){
+  if(this.disposed||this.shareMenuRegistered||typeof wx==='undefined'||typeof wx.onShareAppMessage!=='function')return;
+  try{
+   wx.onShareAppMessage(gameShareCard);
+   this.shareMenuRegistered=true;
+   wx.showShareMenu?.({});
+  }catch(error){console.warn('微信分享菜单初始化失败',error);}
+ }
+ shareGame(){
+  if(!this.canShareGame)return;
+  try{wx.shareAppMessage(gameShareCard());}
+  catch{wx.showToast?.({title:'暂时无法分享，请稍后再试',icon:'none'});}
  }
  get windowMetrics():WindowMetrics {
   if(this.metricsCache)return this.metricsCache;
@@ -47,30 +65,55 @@ export class Platform {
   if(!valid(capsule)){capsule=null;if(capsuleSource==='wechat-menu')capsuleSource='invalid';}
   return this.metricsCache={width,height,safe,capsule:capsule?{left:capsule.left,top:capsule.top,right:capsule.right,bottom:capsule.bottom}:null,source,safeSource,capsuleSource,revision:this.metricsRevision};
  }
+ /** Compatibility for old callers; the formal homepage only needs loadMenu(). */
  async load(){
   if(this.loadPromise)return this.loadPromise;
-  // Keep successful clips/players across retries; await all callbacks before allowing a retry.
-  this.loadPromise=Promise.all([this.loadEffects(),this.loadMusic()]).then(()=>{});
+  this.loadPromise=Promise.all([this.loadMenu(),this.loadBattle()]).then(()=>{});
   try{await this.loadPromise;}finally{this.loadPromise=null;}
+ }
+ loadMenu(){return this.loadMusic(['menu']);}
+ async loadBattle(){
+  if(this.battleLoaded||this.disposed)return;
+  await Promise.all([this.loadEffects(),this.loadMusic(['battle'])]);
+  if(!this.disposed)this.battleLoaded=true;
+ }
+ get battleReady(){return this.battleLoaded&&!this.disposed;}
+ private loadClip(key:string,path:string):Promise<AudioClip|null>{
+  if(this.disposed)return Promise.resolve(null);
+  if(this.clips[key])return Promise.resolve(this.clips[key]);
+  const pending=this.clipLoads.get(key);if(pending)return pending;
+  const work=new Promise<AudioClip|null>(resolve=>resources.load(path,AudioClip,(error,clip)=>{
+   if(error||!clip){resolve(null);return;}
+   clip.addRef();
+   if(this.disposed){clip.decRef();resolve(null);return;}
+   this.clips[key]=clip;resolve(clip);
+  }));
+  this.clipLoads.set(key,work);
+  void work.then(()=>this.clipLoads.delete(key),()=>this.clipLoads.delete(key));
+  return work;
  }
  private async loadEffects(){
   const kinds=['gather','hit','break','hurt','warn',...SFX_CLIPS];
-  const results=await Promise.all(kinds.map(k=>this.clips[k]?Promise.resolve(true):new Promise<boolean>(resolve=>resources.load(SFX_CLIPS.includes(k)?`audio/weapons/${k}`:`audio/${k}`,AudioClip,(e,a)=>{if(!e&&a&&!this.disposed){this.clips[k]=a;resolve(true);}else{this.audioCounters.loadFailures++;resolve(false);}}))));
+  const results=await Promise.all(kinds.map(k=>this.loadClip(k,SFX_CLIPS.includes(k)?`audio/weapons/${k}`:`audio/${k}`)));
   if(this.disposed)return;
   for(const k of kinds){if(!this.clips[k]||this.effects[k])continue;const channel=this.root.addComponent(AudioSource);channel.clip=this.clips[k];channel.volume=k==='hurt'?.24:k==='break'?.21:.16;channel.loop=false;this.effects[k]=channel;}
-  if(results.some(ok=>!ok))throw Error('SFX resource load failed; retry retains successful channels');
+  const failures=results.filter(clip=>!clip).length;this.audioCounters.loadFailures+=failures;
+  if(failures)throw Error('SFX resource load failed; retry retains successful channels');
  }
-
- private async loadMusic(){
-  this.musicFailures=[];
-  await Promise.all((['menu','battle'] as const).map(k=>this.clips['score-'+k]?Promise.resolve():new Promise<void>(resolve=>{
-   resources.load('audio/shanhe/'+k,AudioClip,(err,clip)=>{if(this.disposed){resolve();return;}if(err||!clip){this.musicFailures.push(k);resolve();return;}
-    this.clips['score-'+k]=clip;const v=this.root.addComponent(AudioSource);v.clip=clip;v.loop=true;v.volume=0;this.musicSources[k]=v;this.score.attach(k,v);resolve();});
-  })));
+ private async loadMusic(kinds:readonly ('menu'|'battle')[]){
+  await Promise.all(kinds.map(async k=>{
+   const clip=await this.loadClip('score-'+k,'audio/shanhe/'+k);
+   if(this.disposed)return;
+   this.musicFailures=this.musicFailures.filter(f=>f!==k);
+   if(!clip){this.musicFailures.push(k);return;}
+   if(this.musicSources[k])return;
+   const v=this.root.addComponent(AudioSource);v.clip=clip;v.loop=true;v.volume=0;this.musicSources[k]=v;this.score.attach(k,v);
+  }));
+  if(this.disposed)return;
   this.score.configure(this.book.data.settings.music,this.book.data.settings.musicVolume??.6);
   if(sys.isNative)this.score.unlock();
  }
- setMusicScene(screen:string){this.score.setScene(screen);if(screen!=='battle')this.retriedBattleMusic=false;else if(!this.clips['score-battle']&&!this.retriedBattleMusic&&!this.loadPromise){this.retriedBattleMusic=true;void this.loadMusic().catch(()=>{this.musicFailures.push('battle-retry');});}}
+ setMusicScene(screen:string){this.score.setScene(screen);if(screen!=='battle')this.retriedBattleMusic=false;else if(!this.clips['score-battle']&&!this.retriedBattleMusic&&!this.clipLoads.has('score-battle')){this.retriedBattleMusic=true;void this.loadMusic(['battle']).catch(()=>{this.musicFailures.push('battle-retry');});}}
  unlockAudio(){if(!this.hidden)this.score.unlock();}
  updateMusic(dt:number){this.score.tick(dt);}
 
@@ -79,15 +122,15 @@ export class Platform {
  stopEffects(){this.mixer.clear();this.effectLast={};this.effectTimes=[];for(const k of Object.keys(this.effects))if(this.effects[k].playing)this.effects[k].stop();}
  consumeSoundEvents(events:SoundEvent[]){if(!this.active||this.hidden||!this.book.data.settings.sfx){this.stopEffects();return;}this.mixer.enqueue(events);}
  pumpSound(){if(!this.active||this.hidden||!this.book.data.settings.sfx){this.stopEffects();return;}this.mixer.pump();}
- sound(k:string,context?:LegacySoundContext){
+ sound(k:string,context?:LegacySoundContext,gain=1){
   if(k==='hurt'||k==='warn'){this.consumeSoundEvents([{eventId:'platform:'+ ++this.legacySoundId,runId:'platform',tick:this.legacySoundId*60,attackId:'platform:'+this.legacySoundId,projectileId:null,source:'enemy',sourceActorId:'platform',weaponId:null,arms:null,phase:k,targetKind:'none',material:'none',heavy:false}]);return;}
   // Legacy game / reward clips share the same scheduler and hard budget.
   if(!this.active||this.hidden||!this.book.data.settings.sfx)return;
-  this.mixer.enqueueLegacy(k,context);
+  this.mixer.enqueueLegacy(k,context,gain);
  }
 
- get audioState(){let session:unknown=null;if(sys.isNative){try{session=JSON.parse(native.reflection.callStaticMethod('YiluNativeBridge','audioSessionState:',''));}catch{}}return {nativeAudioSession:session,musicPlayers:Object.fromEntries(Object.entries(this.musicSources).map(([k,v])=>[k,{playing:v.playing,currentTime:v.currentTime,duration:v.duration,volume:v.volume}])) ,active:this.active,hidden:this.hidden,bgmEnabled:true,musicRequested:this.book.data.settings.music,musicReady:this.score.state.ready,musicTrack:this.score.state.mode,musicPlaying:this.score.state.playing.length>0,score:this.score.state,musicFailures:[...this.musicFailures],effectChannels:Object.keys(this.effects).length,playingEffects:Object.keys(this.effects).filter(k=>this.effects[k].playing),limits:{perKind:1,globalVoices:3,globalVolume:.65,startsPerSecond:12,minStartGapMs:25},counters:{...this.audioCounters,...this.mixer.state.counters},weaponSfx:this.mixer.state,loading:!!this.loadPromise};}
+ get audioState(){let session:unknown=null;if(sys.isNative){try{session=JSON.parse(native.reflection.callStaticMethod('YiluNativeBridge','audioSessionState:',''));}catch{}}return {nativeAudioSession:session,musicPlayers:Object.fromEntries(Object.entries(this.musicSources).map(([k,v])=>[k,{playing:v.playing,currentTime:v.currentTime,duration:v.duration,volume:v.volume}])) ,active:this.active,hidden:this.hidden,bgmEnabled:true,musicRequested:this.book.data.settings.music,musicReady:this.score.state.ready,musicTrack:this.score.state.mode,musicPlaying:this.score.state.playing.length>0,score:this.score.state,musicFailures:[...this.musicFailures],effectChannels:Object.keys(this.effects).length,playingEffects:Object.keys(this.effects).filter(k=>this.effects[k].playing),limits:{perKind:1,globalVoices:3,globalVolume:.65,startsPerSecond:12,minStartGapMs:25},counters:{...this.audioCounters,...this.mixer.state.counters},weaponSfx:this.mixer.state,loading:!!this.loadPromise||this.clipLoads.size>0};}
 
  vibrate(){if(sys.isNative&&this.book.data.settings.vibration){native.reflection.callStaticMethod('YiluNativeBridge','impact:','light');return;}if(this.book.data.settings.vibration&&typeof wx!=='undefined'&&wx.vibrateShort)wx.vibrateShort({type:'light'});}
- destroy(){this.disposed=true;if(sys.isBrowser){window.removeEventListener('resize',this.windowChanged);document.removeEventListener('visibilitychange',this.visibility);window.removeEventListener('blur',this.blur);window.removeEventListener('focus',this.onShow);}if(typeof wx!=='undefined'){wx.offWindowResize?.(this.windowChanged);wx.offHide?.(this.onHide);wx.offShow?.(this.onShow);}game.off(EngineGame.EVENT_HIDE,this.onHide);game.off(EngineGame.EVENT_SHOW,this.onShow);this.active=false;this.score.destroy();this.stopEffects();}
+ destroy(){this.disposed=true;if(sys.isBrowser){window.removeEventListener('resize',this.windowChanged);document.removeEventListener('visibilitychange',this.visibility);window.removeEventListener('blur',this.blur);window.removeEventListener('focus',this.onShow);}if(typeof wx!=='undefined'){if(this.shareMenuRegistered)wx.offShareAppMessage?.(gameShareCard);wx.offWindowResize?.(this.windowChanged);wx.offHide?.(this.onHide);wx.offShow?.(this.onShow);}game.off(EngineGame.EVENT_HIDE,this.onHide);game.off(EngineGame.EVENT_SHOW,this.onShow);this.active=false;this.score.destroy();this.stopEffects();for(const voice of [...Object.values(this.effects),...Object.values(this.musicSources)]){voice.clip=null;voice.destroy();}for(const clip of Object.values(this.clips))clip.decRef();this.effects={};this.musicSources={};this.clips={};this.battleLoaded=false;}
 }

@@ -44,30 +44,40 @@ export const TREASURES:Record<string,{name:string;slot:Slot;icon:string;ch:strin
 };
 export type Chapter={id:string;title:string;place:string;faction:string;boss:string;enemy:string[];capture:string[];visit:string[];allies:string[];weapon?:WeaponId;treasure?:string;length:number;bossHP:number;gateGrowthCap?:number;firstClearXP?:number;mapPanel?:number;targetSeconds?:number[];keyMechanic?:string;bossPhases?:number};
 export const CHAPTERS:Chapter[]=[
- {id:'c01',title:'黄巾初阵',place:'广宗',faction:'群雄',boss:'jiao',enemy:[],capture:[],visit:[],allies:[],treasure:'taiping',length:210,bossHP:270},
- {id:'c02',title:'讨董联军',place:'虎牢',faction:'群雄',boss:'dong',enemy:[],capture:[],visit:['hua','sunjian'],allies:['yuan'],weapon:'guding',treasure:'yuxi',length:224,bossHP:200},
- {id:'c03',title:'白门收戟',place:'下邳',faction:'群雄',boss:'lubu',enemy:[],capture:['lubu'],visit:['diao'],allies:[],weapon:'huaji',treasure:'chitu',length:238,bossHP:240},
- {id:'c04',title:'帐前双戟',place:'宛城',faction:'魏',boss:'dian',enemy:['xu'],capture:['dian','xu'],visit:['xun'],allies:[],weapon:'shuangji',length:244,bossHP:220},
- {id:'c05',title:'魏武会盟',place:'官渡',faction:'魏',boss:'cao',enemy:['xiahou','liao'],capture:['liao','xiahou'],visit:['guo'],allies:['cao'],weapon:'yitian',treasure:'mengde',length:252,bossHP:250},
- {id:'c06',title:'江东破阵',place:'曲阿',faction:'吴',boss:'sunce',enemy:['lumeng'],capture:['lumeng'],visit:[],allies:['sunce'],weapon:'shemao',length:260,bossHP:250},
- {id:'c07',title:'赤壁风火',place:'赤壁',faction:'吴',boss:'zhou',enemy:['luxun'],capture:['sunxiang','luxun'],visit:['zhou'],allies:['sunquan'],weapon:'qinggang',treasure:'muniu',length:268,bossHP:290},
- {id:'c08',title:'长坂同袍',place:'长坂',faction:'蜀',boss:'zhang',enemy:['zhao'],capture:['zhao','zhang'],visit:[],allies:[],weapon:'guandao',treasure:'dilu',length:276,bossHP:235},
- {id:'c09',title:'荆襄归心',place:'荆州',faction:'蜀',boss:'guan',enemy:['huang'],capture:['guan','huang'],visit:[],allies:[],weapon:'shuanggu',treasure:'qingnang',length:284,bossHP:240},
- {id:'c10',title:'隆中长歌',place:'隆中',faction:'蜀',boss:'zhuge',enemy:['pang','machao'],capture:['machao','jiang'],visit:['zhuge','pang','sima'],allies:['liu'],weapon:'liannu',treasure:'qixing',length:292,bossHP:240},
- {"id":"c11","title":"神亭试锋","place":"神亭","faction":"吴","boss":"taishici","capture":["taishici"],"visit":[],"allies":[],"enemy":[],"length":370,"bossHP":290,"weapon":"duanji","treasure":"huxinjing"},
- {"id":"c12","title":"濡须破浪","place":"濡须","faction":"吴","boss":"ganning","capture":["ganning"],"visit":["lusu"],"allies":[],"enemy":[],"length":377,"bossHP":355,"weapon":"tiesuodao","treasure":"jinfanling"},
- {"id":"c13","title":"街亭列阵","place":"街亭","faction":"魏","boss":"zhanghe","capture":["zhanghe"],"visit":[],"allies":[],"enemy":[],"length":384,"bossHP":345,"weapon":"goulianqiang","treasure":"fengshitu"},
- {"id":"c14","title":"樊城破垒","place":"樊城","faction":"魏","boss":"caoren","capture":[],"visit":[],"allies":["caoren"],"enemy":[],"length":391,"bossHP":330,"weapon":"dundao","treasure":"tiebifu"},
- {"id":"c15","title":"阳平争先","place":"阳平","faction":"魏","boss":"xiahouyuan","capture":["xiahouyuan"],"visit":[],"allies":[],"enemy":[],"length":398,"bossHP":335,"weapon":"yanlinggong","treasure":"jingfan"},
- {"id":"c16","title":"定军破阵","place":"定军山","faction":"蜀","boss":"weiyan","capture":["weiyan"],"visit":[],"allies":[],"enemy":[],"length":405,"bossHP":350,"treasure":"pozhengu"},
- {"id":"c17","title":"雒城伏道","place":"雒城","faction":"蜀","boss":"zhangren","capture":["zhangren"],"visit":[],"allies":[],"enemy":[],"length":412,"bossHP":360,"treasure":"xingjunyaolue"},
- {"id":"c18","title":"剑阁奇门","place":"剑阁","faction":"蜀","boss":"dengai","capture":["dengai"],"visit":["huangyueying"],"allies":[],"enemy":[],"length":419,"bossHP":330,"weapon":"jiguannu","treasure":"jueying"},
- {"id":"c19","title":"天水决胜","place":"天水","faction":"魏","boss":"zhonghui","capture":[],"visit":[],"allies":["zhonghui"],"enemy":[],"length":426,"bossHP":370,"treasure":"yingbianbingshu"},
- {"id":"c20","title":"洛阳长歌","place":"洛阳","faction":"吴","boss":"lukang","capture":[],"visit":[],"allies":["lukang"],"enemy":[],"length":433,"bossHP":420,"treasure":"jiuzhouyin"}
+ {id:'c01',title:'黄巾初阵',place:'广宗',faction:'群雄',boss:'jiao',enemy:[],capture:[],visit:[],allies:[],treasure:'taiping',length:210,bossHP:360},
+ {id:'c02',title:'讨董联军',place:'虎牢',faction:'群雄',boss:'dong',enemy:[],capture:[],visit:['hua','sunjian'],allies:['yuan'],weapon:'guding',treasure:'yuxi',length:224,bossHP:380},
+ {id:'c03',title:'白门收戟',place:'下邳',faction:'群雄',boss:'lubu',enemy:[],capture:['lubu'],visit:['diao'],allies:[],weapon:'huaji',treasure:'chitu',length:238,bossHP:520},
+ {id:'c04',title:'帐前双戟',place:'宛城',faction:'魏',boss:'dian',enemy:['xu'],capture:['dian','xu'],visit:['xun'],allies:[],weapon:'shuangji',length:244,bossHP:430},
+ {id:'c05',title:'魏武会盟',place:'官渡',faction:'魏',boss:'cao',enemy:['xiahou','liao'],capture:['liao','xiahou'],visit:['guo'],allies:['cao'],weapon:'yitian',treasure:'mengde',length:252,bossHP:450},
+ {id:'c06',title:'江东破阵',place:'曲阿',faction:'吴',boss:'sunce',enemy:['lumeng'],capture:['lumeng'],visit:[],allies:['sunce'],weapon:'shemao',length:260,bossHP:470},
+ {id:'c07',title:'赤壁风火',place:'赤壁',faction:'吴',boss:'zhou',enemy:['luxun'],capture:['sunxiang','luxun'],visit:['zhou'],allies:['sunquan'],weapon:'qinggang',treasure:'muniu',length:268,bossHP:600},
+ {id:'c08',title:'长坂同袍',place:'长坂',faction:'蜀',boss:'zhang',enemy:['zhao'],capture:['zhao','zhang'],visit:[],allies:[],weapon:'guandao',treasure:'dilu',length:276,bossHP:510},
+ {id:'c09',title:'荆襄归心',place:'荆州',faction:'蜀',boss:'guan',enemy:['huang'],capture:['guan','huang'],visit:[],allies:[],weapon:'shuanggu',treasure:'qingnang',length:284,bossHP:540},
+ {id:'c10',title:'隆中长歌',place:'隆中',faction:'蜀',boss:'zhuge',enemy:['pang','machao'],capture:['machao','jiang'],visit:['zhuge','pang','sima'],allies:['liu'],weapon:'liannu',treasure:'qixing',length:292,bossHP:680},
+ {"id":"c11","title":"神亭试锋","place":"神亭","faction":"吴","boss":"taishici","capture":["taishici"],"visit":[],"allies":[],"enemy":[],"length":370,"bossHP":580,"weapon":"duanji","treasure":"huxinjing"},
+ {"id":"c12","title":"濡须破浪","place":"濡须","faction":"吴","boss":"ganning","capture":["ganning"],"visit":["lusu"],"allies":[],"enemy":[],"length":377,"bossHP":610,"weapon":"tiesuodao","treasure":"jinfanling"},
+ {"id":"c13","title":"街亭列阵","place":"街亭","faction":"魏","boss":"zhanghe","capture":["zhanghe"],"visit":[],"allies":[],"enemy":[],"length":384,"bossHP":630,"weapon":"goulianqiang","treasure":"fengshitu"},
+ {"id":"c14","title":"樊城破垒","place":"樊城","faction":"魏","boss":"caoren","capture":[],"visit":[],"allies":["caoren"],"enemy":[],"length":391,"bossHP":760,"weapon":"dundao","treasure":"tiebifu"},
+ {"id":"c15","title":"阳平争先","place":"阳平","faction":"魏","boss":"xiahouyuan","capture":["xiahouyuan"],"visit":[],"allies":[],"enemy":[],"length":398,"bossHP":660,"weapon":"yanlinggong","treasure":"jingfan"},
+ {"id":"c16","title":"定军破阵","place":"定军山","faction":"蜀","boss":"weiyan","capture":["weiyan"],"visit":[],"allies":[],"enemy":[],"length":405,"bossHP":690,"treasure":"pozhengu"},
+ {"id":"c17","title":"雒城伏道","place":"雒城","faction":"蜀","boss":"zhangren","capture":["zhangren"],"visit":[],"allies":[],"enemy":[],"length":412,"bossHP":820,"treasure":"xingjunyaolue"},
+ {"id":"c18","title":"剑阁奇门","place":"剑阁","faction":"蜀","boss":"dengai","capture":["dengai"],"visit":["huangyueying"],"allies":[],"enemy":[],"length":419,"bossHP":730,"weapon":"jiguannu","treasure":"jueying"},
+ {"id":"c19","title":"天水决胜","place":"天水","faction":"魏","boss":"zhonghui","capture":[],"visit":[],"allies":["zhonghui"],"enemy":[],"length":426,"bossHP":770,"treasure":"yingbianbingshu"},
+ {"id":"c20","title":"洛阳长歌","place":"洛阳","faction":"吴","boss":"lukang","capture":[],"visit":[],"allies":["lukang"],"enemy":[],"length":433,"bossHP":920,"treasure":"jiuzhouyin"}
 ];
 
-const CHAPTER_META=[{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"正负门与单线预警","bossPhases":1},{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"第一场两段式考核","bossPhases":2},{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"弓手点射","bossPhases":1},{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"盾兵掩护弓手","bossPhases":2},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"旗手增益","bossPhases":1},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"左右夹击","bossPhases":2},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"火区与粮车护卫","bossPhases":1},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"敌将停步交锋","bossPhases":2},{"gateGrowthCap":8,"firstClearXP":30,"mapPanel":3,"targetSeconds":[100,135],"keyMechanic":"骑兵冲线","bossPhases":1},{"gateGrowthCap":8,"firstClearXP":30,"mapPanel":3,"targetSeconds":[100,135],"keyMechanic":"上篇综合战","bossPhases":2},{"gateGrowthCap":8,"firstClearXP":80,"mapPanel":3,"targetSeconds":[110,145],"keyMechanic":"双短戟快速二连","bossPhases":1},{"gateGrowthCap":8,"firstClearXP":80,"mapPanel":3,"targetSeconds":[110,145],"keyMechanic":"水寨交错冲线","bossPhases":2},{"gateGrowthCap":9,"firstClearXP":90,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"钩镰阵与旗手","bossPhases":1},{"gateGrowthCap":9,"firstClearXP":90,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"重甲守垒","bossPhases":2},{"gateGrowthCap":9,"firstClearXP":100,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"高台射手与扇形箭雨","bossPhases":1},{"gateGrowthCap":9,"firstClearXP":100,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"重刃压阵","bossPhases":2},{"gateGrowthCap":10,"firstClearXP":110,"mapPanel":5,"targetSeconds":[120,160],"keyMechanic":"机关伏道","bossPhases":1},{"gateGrowthCap":10,"firstClearXP":110,"mapPanel":5,"targetSeconds":[120,160],"keyMechanic":"机关轮替","bossPhases":2},{"gateGrowthCap":10,"firstClearXP":120,"mapPanel":5,"targetSeconds":[120,160],"keyMechanic":"军令轮换","bossPhases":1},{"gateGrowthCap":10,"firstClearXP":150,"mapPanel":5,"targetSeconds":[150,180],"keyMechanic":"三段终局","bossPhases":3}];
+const CHAPTER_META=[{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"正负门与单线预警","bossPhases":1},{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"第一场两段式考核","bossPhases":2},{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"雄关首战 · 飞将双段","bossPhases":2},{"gateGrowthCap":6,"firstClearXP":30,"mapPanel":1,"targetSeconds":[90,115],"keyMechanic":"盾兵掩护弓手","bossPhases":2},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"旗手增益","bossPhases":1},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"左右夹击","bossPhases":2},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"雄关风火 · 双段围杀","bossPhases":2},{"gateGrowthCap":7,"firstClearXP":30,"mapPanel":2,"targetSeconds":[100,135],"keyMechanic":"敌将停步交锋","bossPhases":2},{"gateGrowthCap":8,"firstClearXP":30,"mapPanel":3,"targetSeconds":[100,135],"keyMechanic":"骑兵冲线","bossPhases":1},{"gateGrowthCap":8,"firstClearXP":30,"mapPanel":3,"targetSeconds":[100,135],"keyMechanic":"上篇终章 · 三段八阵","bossPhases":3},{"gateGrowthCap":8,"firstClearXP":80,"mapPanel":3,"targetSeconds":[110,145],"keyMechanic":"双短戟快速二连","bossPhases":1},{"gateGrowthCap":8,"firstClearXP":80,"mapPanel":3,"targetSeconds":[110,145],"keyMechanic":"水寨交错冲线","bossPhases":2},{"gateGrowthCap":9,"firstClearXP":90,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"钩镰阵与旗手","bossPhases":1},{"gateGrowthCap":9,"firstClearXP":90,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"雄关铁壁 · 重甲守垒","bossPhases":2},{"gateGrowthCap":9,"firstClearXP":100,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"高台射手与扇形箭雨","bossPhases":1},{"gateGrowthCap":9,"firstClearXP":100,"mapPanel":4,"targetSeconds":[110,145],"keyMechanic":"重刃压阵","bossPhases":2},{"gateGrowthCap":10,"firstClearXP":110,"mapPanel":5,"targetSeconds":[120,160],"keyMechanic":"雄关伏道 · 机关双段","bossPhases":2},{"gateGrowthCap":10,"firstClearXP":110,"mapPanel":5,"targetSeconds":[120,160],"keyMechanic":"机关轮替","bossPhases":2},{"gateGrowthCap":10,"firstClearXP":120,"mapPanel":5,"targetSeconds":[120,160],"keyMechanic":"军令轮换","bossPhases":1},{"gateGrowthCap":10,"firstClearXP":150,"mapPanel":5,"targetSeconds":[150,180],"keyMechanic":"三段终局","bossPhases":3}];
 CHAPTERS.forEach((c,i)=>Object.assign(c,CHAPTER_META[i]));
+export const FORTRESS_CHAPTERS=new Set([2,6,9,13,16,19]);
+export const isFortressChapter=(chapter:number)=>FORTRESS_CHAPTERS.has(chapter);
+export const FORTRESS_CALLOUTS:Record<number,{tag:string;midTitle:string;midSub:string;lateTitle:string;lateSub:string}>={
+ 2:{tag:'雄关强敌 · 飞将吕布',midTitle:'陷阵营 · 铁卫突袭',midSub:'雄关预警 · 吕布麾下精兵压阵',lateTitle:'飞将亲卫 · 画戟护阵',lateSub:'关前死战 · 击破精兵直面吕布'},
+ 6:{tag:'雄关强敌 · 赤壁风火',midTitle:'江东火弓 · 齐射封路',midSub:'雄关预警 · 注意闪避远程箭雨',lateTitle:'都督亲军 · 烈火合围',lateSub:'关前死战 · 冲破火阵迎战周瑜'},
+ 9:{tag:'雄关强敌 · 卧龙八阵',midTitle:'隆中奇门 · 八阵合围',midSub:'上篇终章 · 盾卫与强弩协同压进',lateTitle:'蜀汉精锐 · 护坛铁阵',lateSub:'关前死战 · 破开八阵决战孔明'},
+ 13:{tag:'雄关强敌 · 铁壁曹仁',midTitle:'玄甲重盾 · 铁壁推进',midSub:'雄关预警 · 使用破甲或战技碎盾',lateTitle:'樊城死士 · 双翼夹击',lateSub:'关前死战 · 摧毁重盾迎战曹仁'},
+ 16:{tag:'雄关强敌 · 雒城伏道',midTitle:'金雁桥畔 · 伏弩四起',midSub:'雄关预警 · 机关与铁骑交错突袭',lateTitle:'西川精兵 · 守隘死战',lateSub:'关前死战 · 突破伏道迎战张任'},
+ 19:{tag:'终局决战 · 九州长歌',midTitle:'洛阳禁军 · 全线压境',midSub:'终局决战 · 重盾铁骑强弩齐出',lateTitle:'都督中军 · 最后防线',lateSub:'终局死战 · 荡平前锋决胜九州'},
+};
 /** Static design values. No runtime scaling against the player. */
 export const DIFFICULTY_PROFILES=[{"pair":1,"ordinaryHPMultiplier":1,"incomingDamageMultiplier":1,"waveInterval":4.0,"eliteBudget":0,"minimumTelegraph":1.6,"simultaneousThreats":1,"visibleEnemyCap":24},{"pair":2,"ordinaryHPMultiplier":1.05,"incomingDamageMultiplier":1,"waveInterval":3.8,"eliteBudget":0.05,"minimumTelegraph":1.5,"simultaneousThreats":1,"visibleEnemyCap":28},{"pair":3,"ordinaryHPMultiplier":1.1,"incomingDamageMultiplier":1.05,"waveInterval":3.6,"eliteBudget":0.08,"minimumTelegraph":1.4,"simultaneousThreats":2,"visibleEnemyCap":32},{"pair":4,"ordinaryHPMultiplier":1.2,"incomingDamageMultiplier":1.1,"waveInterval":3.4,"eliteBudget":0.12,"minimumTelegraph":1.3,"simultaneousThreats":2,"visibleEnemyCap":36},{"pair":5,"ordinaryHPMultiplier":1.3,"incomingDamageMultiplier":1.2,"waveInterval":3.2,"eliteBudget":0.18,"minimumTelegraph":1.2,"simultaneousThreats":2,"visibleEnemyCap":40},{"pair":6,"ordinaryHPMultiplier":1.45,"incomingDamageMultiplier":1.3,"waveInterval":3.0,"eliteBudget":0.22,"minimumTelegraph":1.15,"simultaneousThreats":2,"visibleEnemyCap":44},{"pair":7,"ordinaryHPMultiplier":1.6,"incomingDamageMultiplier":1.35,"waveInterval":2.9,"eliteBudget":0.26,"minimumTelegraph":1.1,"simultaneousThreats":2,"visibleEnemyCap":48},{"pair":8,"ordinaryHPMultiplier":1.7,"incomingDamageMultiplier":1.45,"waveInterval":2.8,"eliteBudget":0.3,"minimumTelegraph":1.05,"simultaneousThreats":2,"visibleEnemyCap":52},{"pair":9,"ordinaryHPMultiplier":1.85,"incomingDamageMultiplier":1.55,"waveInterval":2.7,"eliteBudget":0.34,"minimumTelegraph":1,"simultaneousThreats":3,"visibleEnemyCap":60},{"pair":10,"ordinaryHPMultiplier":2,"incomingDamageMultiplier":1.65,"waveInterval":2.6,"eliteBudget":0.38,"minimumTelegraph":0.95,"simultaneousThreats":3,"visibleEnemyCap":64}];
 export const difficultyFor=(chapter:number)=>{const old=DIFFICULTY_PROFILES[Math.max(0,Math.min(9,Math.floor(chapter/2)))],t=combatTuningFor(chapter);return {...old,ordinaryHPMultiplier:chapter<3?1:old.ordinaryHPMultiplier,waveInterval:t.waveInterval,minimumTelegraph:t.minimumTelegraph,simultaneousThreats:t.maxThreats,visibleEnemyCap:t.activeCap};};
@@ -78,26 +88,26 @@ export const RANKS=['乡勇','什长','屯长','军侯','司马','校尉','中�
 /** Route officers require individual defeat; Sun Shangxiang/Jiang Wei join after the commander is defeated. */
 export const requiredOfficers=(chapter:number)=>[...CHAPTERS[chapter].enemy];
 export const BOSS_PATTERNS:Record<string,{name:string;warn:number;speed:number;damage:number;style:string;sequence:string[];recovery?:number}>= {
- jiao:{name:'双符夹击',warn:1.6,speed:55,damage:8,style:'sides',sequence:['sides']},
+ jiao:{name:'双符夹击',warn:1.6,speed:55,damage:9,style:'sides',sequence:['sides']},
  dong:{name:'锁扫与近卫',warn:1.6,speed:40,damage:10,style:'sweep',sequence:['sweep','thrust']},
- lubu:{name:'画戟追斩',warn:1.45,speed:40,damage:10,style:'double',sequence:['double','sweep']},
+ lubu:{name:'画戟追斩',warn:1.45,speed:40,damage:13,style:'double',sequence:['double','sweep']},
  dian:{name:'双戟错锋',warn:1.45,speed:42,damage:10,style:'short',sequence:['short','thrust']},
  cao:{name:'旗阵突刺',warn:1.4,speed:38,damage:10,style:'banner',sequence:['banner','thrust']},
  sunce:{name:'冲阵回斩',warn:1.4,speed:45,damage:10,style:'charge',sequence:['charge','sweep']},
- zhou:{name:'风火换阵',warn:1.6,speed:22,damage:6,style:'fire',sequence:['fire','arrows']},
+ zhou:{name:'风火换阵',warn:1.6,speed:22,damage:10,style:'fire',sequence:['fire','arrows']},
  zhang:{name:'吼阵追刺',warn:1.3,speed:40,damage:10,style:'thrust',sequence:['thrust','sides']},
  guan:{name:'青龙横扫',warn:1.25,speed:36,damage:10,style:'sweep',sequence:['sweep','thrust']},
- zhuge:{name:'弩阵军令',warn:1.25,speed:48,damage:10,style:'arrows',sequence:['arrows','sequential']},
+ zhuge:{name:'弩阵军令',warn:1.25,speed:48,damage:13,style:'arrows',sequence:['arrows','sequential']},
  taishici:{name:'短戟双段',warn:1.25,speed:45,damage:15,style:'short',sequence:['short','thrust']},
  ganning:{name:'铁索回环',warn:1.25,speed:36,damage:15,style:'sweep',sequence:['sweep','charge']},
  zhanghe:{name:'钩镰破线',warn:1.2,speed:42,damage:15,style:'thrust',sequence:['thrust','shield']},
- caoren:{name:'盾阵露锋',warn:1.2,speed:32,damage:15,style:'shield',sequence:['shield','thrust']},
+ caoren:{name:'盾阵露锋',warn:1.2,speed:32,damage:17,style:'shield',sequence:['shield','thrust']},
  xiahouyuan:{name:'穿杨箭阵',warn:1.2,speed:54,damage:15,style:'arrows',sequence:['arrows','fan']},
  weiyan:{name:'重刃破阵',warn:1.2,speed:34,damage:15,style:'heavy',sequence:['heavy','overhead']},
- zhangren:{name:'守隘伏道',warn:1.15,speed:30,damage:15,style:'trap',sequence:['trap','arrows']},
+ zhangren:{name:'守隘伏道',warn:1.15,speed:30,damage:17,style:'trap',sequence:['trap','arrows']},
  dengai:{name:'奇门穿阵',warn:1.15,speed:38,damage:15,style:'mechanism',sequence:['mechanism','thrust']},
  zhonghui:{name:'军令轮替',warn:1.1,speed:40,damage:15,style:'sequential',sequence:['sequential','shield','arrows']},
- lukang:{name:'破阵交锋决胜',warn:1.1,speed:40,damage:15,style:'formation',sequence:['formation','double','sequential']}
+ lukang:{name:'破阵交锋决胜',warn:1.1,speed:40,damage:18,style:'formation',sequence:['formation','double','sequential']}
 };
 // Explicit project balancing values; not claimed as original-game formulas.
 export const PACING={marchSeconds:[65,66,64,54,52,56,56,54,54,50,72,74,76,78,80,82,88,90,92,108],bossHP:CHAPTERS.map(c=>c.bossHP),officerHP:[0,0,0,165,95,170,180,190,195,115,140,150,160,170,180,190,200,210,220,230]};
@@ -117,8 +127,8 @@ export function routeFor(chapter:number,weapons:string[],treasures:string[],star
  const at=(seconds:number)=>seconds*speed;
  // World-distance positions are authored from marching time, not global timeScale.
  const tuning=combatTuningFor(chapter);
- for(let t=11,wave=0;t<duration-8;t+=tuning.waveInterval,wave++){
-  const progress=Math.max(0,Math.min(1,(t-11)/(duration-20)));
+ for(let t=11,wave=0;t<duration-2.5;t+=tuning.waveInterval,wave++){
+  const progress=Math.max(0,Math.min(1,(t-11)/Math.max(1,duration-14)));
   const count=Math.round(tuning.waveMin+(tuning.waveMax-tuning.waveMin)*progress);
   const side=(wave%3-1)*.42,form=l.faction==='魏'?(wave%3===0?'pair':'line'):l.faction==='吴'?(wave%2?'pair':'stagger'):l.faction==='蜀'?(wave%2?'guard':'triple'):(wave%3?'stagger':'triple');
   // New enemy types enter after the first upgrades; later waves increase bodies, not HP mid-run.
@@ -211,3 +221,16 @@ export function personRole(id:string){
 
 /** Explicit sourceActorId → weapon identity; no silent default for registered people. */
 export const ACTOR_WEAPONS:Record<string,WeaponId>={"jiao":"spear","dong":"spear","yuan":"spear","hua":"spear","lubu":"huaji","diao":"spear","dian":"shuangji","xu":"guandao","cao":"yitian","liao":"huaji","xiahou":"guandao","guo":"spear","xun":"spear","sunjian":"spear","sunce":"spear","sunquan":"spear","lumeng":"spear","zhou":"spear","luxun":"guandao","sunxiang":"guding","zhao":"qinggang","zhang":"shemao","guan":"guandao","huang":"spear","liu":"shuanggu","zhuge":"liannu","sima":"spear","machao":"spear","pang":"spear","jiang":"shemao","taishici":"duanji","ganning":"tiesuodao","lusu":"liannu","zhanghe":"goulianqiang","caoren":"dundao","xiahouyuan":"yanlinggong","weiyan":"guandao","zhangren":"goulianqiang","dengai":"spear","huangyueying":"jiguannu","zhonghui":"yitian","lukang":"dundao"};
+
+/** 驻城夜守 is a parallel, optional track; campaign gates remain unchanged. */
+export const NIGHT_GARRISONS = ['虎牢','宛城','曲阿','长坂','隆中','濡须','樊城','定军','剑阁','洛阳'].map((city,i)=>({
+ id:'c'+String((i+1)*2).padStart(2,'0'),chapter:(i+1)*2,city,title:city+' · 驻城夜守',
+ bossTitle:city+'破城都督',officer:CHAPTERS[(i+1)*2-1].capture[0]||CHAPTERS[(i+1)*2-1].boss,firstClearXP:35,troops:2
+}));
+export const NIGHT_TREASURE_EFFECTS:Record<string,string>={
+ taiping:'定时落雷并麻痹',qingnang:'持续恢复生命',mengde:'将魂经验 +25%',fengshitu:'穿透 +1 · 二段增伤',
+ yingbianbingshu:'闪避/受击后攻速暴击爆发',xingjunyaolue:'校尉预警延长 0.25 秒',jinfanling:'兵匣掉率提升',
+ yuxi:'开局额外三选一',qixing:'濒死免死回血震退一次',muniu:'木牛巡场吸晶撞敌',huxinjing:'周期护盾',
+ tiebifu:'冲撞伤害 -25%',pozhengu:'重击破甲',jiuzhouyin:'生命 +25 · Boss 伤害 -20%',
+ chitu:'疾驰与践踏',dilu:'险境闪避',jingfan:'迅捷游走',jueying:'稳骑减伤'
+};

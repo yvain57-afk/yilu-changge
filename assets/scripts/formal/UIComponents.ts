@@ -10,6 +10,8 @@ export interface UIPaint {
  fillRect?(x:number,y:number,w:number,h:number):void;
  strokeRect?(x:number,y:number,w:number,h:number):void;
  beginPath?():void; moveTo?(x:number,y:number):void; lineTo?(x:number,y:number):void; closePath?():void; fill?():void; stroke?():void;
+ arcTo?(x:number,y:number,x2:number,y2:number,r:number):void;
+ ellipse?(x:number,y:number,rx:number,ry:number,rotation:number,a:number,b:number):void;
  strokeStyle?:unknown; lineWidth?:number;
 }
 export interface UIRect {x:number;y:number;w:number;h:number;}
@@ -147,26 +149,34 @@ export function drawNavBar(p:UIPaint,r:UIRect,options:NavBarOptions={}):NavBarRe
  valid(r);
  const {backLabel='‹ 返回',showBack=true,rightLabel='',pressedBack=false,pressedRight=false}=options;
  const panel=drawCompactPanel(p,r,'raised');
- const sideReserve=(showBack||rightLabel)?62:14;
- const backHit:UIRect|null=showBack?{x:r.x,y:r.y,w:68,h:Math.max(48,Math.min(56,r.h))}:null;
- const rightHit:UIRect|null=rightLabel?{x:r.x+r.w-68,y:r.y,w:68,h:Math.max(48,Math.min(56,r.h))}:null;
- if(backHit){
+ const sideReserve=(showBack||rightLabel)?70:14;
+ const backHit:UIRect|null=showBack?{x:r.x,y:r.y,w:72,h:Math.max(48,Math.min(58,r.h))}:null;
+ const rightHit:UIRect|null=rightLabel?{x:r.x+r.w-72,y:r.y,w:72,h:Math.max(48,Math.min(58,r.h))}:null;
+ const pillY=r.y+Math.round((r.h-32)/2);
+ const drawPill=(px:number,py:number,pw:number,ph:number,pressed:boolean)=>{
   p.save();
-  if(p.fillRect){
-   p.fillStyle=pressedBack?'rgba(217,185,120,0.22)':'rgba(12,24,36,0.38)';
-   p.fillRect(backHit.x+6,backHit.y+8,54,32);
+  p.fillStyle=pressed?'rgba(217,185,120,0.28)':'rgba(10,22,34,0.58)';
+  p.strokeStyle=pressed?'#F1D9A0':'rgba(214,182,118,0.46)';
+  p.lineWidth=1;
+  if(p.beginPath&&p.moveTo&&p.arcTo&&p.closePath&&p.fill&&p.stroke){
+   const rad=6;
+   p.beginPath();p.moveTo(px+rad,py);p.arcTo(px+pw,py,px+pw,py+ph,rad);
+   p.arcTo(px+pw,py+ph,px,py+ph,rad);p.arcTo(px,py+ph,px,py,rad);p.arcTo(px,py,px+pw,py,rad);
+   p.closePath();p.fill();p.stroke();
+  }else{
+   p.fillRect?.(px,py,pw,ph);p.strokeRect?.(px+.5,py+.5,pw-1,ph-1);
   }
   p.restore();
-  label(p,backLabel,{x:backHit.x+6,y:backHit.y+8,w:54,h:32},13,'#F1D9A0');
+ };
+ if(backHit){
+  const bx=r.x+10;
+  drawPill(bx,pillY,56,32,pressedBack);
+  label(p,backLabel,{x:bx,y:pillY,w:56,h:32},13,'#F1D9A0');
  }
  if(rightHit){
-  p.save();
-  if(p.fillRect){
-   p.fillStyle=pressedRight?'rgba(217,185,120,0.22)':'rgba(12,24,36,0.38)';
-   p.fillRect(rightHit.x+8,rightHit.y+8,54,32);
-  }
-  p.restore();
-  label(p,rightLabel,{x:rightHit.x+8,y:rightHit.y+8,w:54,h:32},13,'#F1D9A0');
+  const rx=r.x+r.w-66;
+  drawPill(rx,pillY,56,32,pressedRight);
+  label(p,rightLabel,{x:rx,y:pillY,w:56,h:32},13,'#F1D9A0');
  }
  const titleRect:UIRect={
   x:r.x+sideReserve,
@@ -237,6 +247,156 @@ export function drawFilterPill(p:UIPaint,r:UIRect,text:string,selected=false):UI
  p.restore();
  label(p,text,r,13,selected?'#F4DDA4':'#BAC6CE');
  return{bounds:copy(r),content:copy(r),enabled:true};
+}
+
+export function drawDetailPill(p:UIPaint,{x,y,w,h}:UIRect,pressed=false){
+ p.save();
+ p.fillStyle=pressed?'rgba(166,135,73,.40)':'rgba(7,20,32,.56)';
+ p.strokeStyle=pressed?'#E6CD93':'rgba(203,174,114,.62)';
+ p.lineWidth=1;
+ if(p.beginPath&&p.moveTo&&p.arcTo&&p.closePath&&p.fill&&p.stroke){
+  const r=h/2;
+  p.beginPath();p.moveTo(x+r,y);p.arcTo(x+w,y,x+w,y+h,r);
+  p.arcTo(x+w,y+h,x,y+h,r);p.arcTo(x,y+h,x,y,r);p.arcTo(x,y,x+w,y,r);
+  p.closePath();p.fill();p.stroke();
+ }else{p.fillRect?.(x,y,w,h);p.strokeRect?.(x,y,w,h);}
+ p.restore();
+}
+
+export function drawEquipmentSlot(p:UIPaint,{x,y,w,h}:UIRect,state:CardState='normal'){
+ p.save();
+ p.fillStyle=state==='locked'?'rgba(12,20,28,.62)':state==='selected'?'rgba(18,38,54,.90)':'rgba(10,21,33,.82)';
+ p.fillRect?.(x,y,w,h);
+ p.strokeStyle=state==='selected'?'#E8C67A':state==='locked'?'rgba(116,130,142,.34)':'rgba(196,166,108,.48)';
+ p.lineWidth=1;
+ p.strokeRect?.(x+.5,y+.5,w-1,h-1);
+ if(state!=='locked'&&p.fillRect){
+  p.fillStyle=state==='selected'?'#F4DDA4':'rgba(220,186,118,.72)';
+  p.fillRect(x+2,y+2,5,1.5);p.fillRect(x+2,y+2,1.5,5);
+  p.fillRect(x+w-7,y+h-3.5,5,1.5);p.fillRect(x+w-3.5,y+h-7,1.5,5);
+ }
+ p.restore();
+}
+
+export function drawHomeTitleCrest(p:UIPaint,titleRect:UIRect,subRect:UIRect,maxRight:number){
+ const px=Math.max(12,titleRect.x-10),py=Math.max(4,titleRect.y-6);
+ const desiredW=Math.max(188,Math.min(218,titleRect.w+10));
+ const pw=Math.max(140,Math.min(desiredW,maxRight-px));
+ const ph=Math.max(70,(subRect.y+subRect.h)-py+7);
+ p.save();
+ if(p.fillRect){
+  p.fillStyle='rgba(8,20,32,0.58)';
+  p.fillRect(px,py,pw,ph);
+  p.strokeStyle='rgba(224,188,114,0.48)';
+  p.lineWidth=1;
+  p.strokeRect?.(px+.5,py+.5,pw-1,ph-1);
+  p.fillStyle='rgba(244,216,152,0.78)';
+  p.fillRect(px+pw*.14,py+1,pw*.72,1.5);
+  p.fillStyle='#E8C67A';
+  p.fillRect(px+2,py+2,8,1.5);p.fillRect(px+2,py+2,1.5,8);
+  p.fillRect(px+pw-10,py+2,8,1.5);p.fillRect(px+pw-3.5,py+2,1.5,8);
+  p.fillRect(px+2,py+ph-3.5,8,1.5);p.fillRect(px+2,py+ph-10,1.5,8);
+  p.fillRect(px+pw-10,py+ph-3.5,8,1.5);p.fillRect(px+pw-3.5,py+ph-10,1.5,8);
+  const divY=Math.round(subRect.y-4);
+  p.fillStyle='rgba(224,188,114,0.36)';
+  p.fillRect(px+10,divY,pw-20,1);
+  const seal=22,sx=px+pw-seal-10,sy=titleRect.y+7;
+  if(sx>titleRect.x+110){
+   p.fillStyle='#A6261C';
+   p.fillRect(sx,sy,seal,seal);
+   p.strokeStyle='#F5D89B';
+   p.lineWidth=1;
+   p.strokeRect?.(sx+1.5,sy+1.5,seal-3,seal-3);
+   p.font='700 13px "Source Han Serif SC","Songti SC","STSong",serif';
+   p.fillStyle='#FFF3D6';
+   p.textAlign='center';
+   p.textBaseline='middle';
+   p.fillText('将',sx+seal/2,sy+seal/2+1);
+  }
+ }
+ p.restore();
+}
+
+export function drawButtonShimmer(p:UIPaint,r:UIRect,phase:number,alpha=0.22){
+ if(!Number.isFinite(phase)||phase<0||phase>1||!p.beginPath||!p.moveTo||!p.lineTo||!p.closePath||!p.fill)return;
+ const xMin=r.x+6,xMax=r.x+r.w-6,yTop=r.y+4,yBot=r.y+r.h-4;
+ if(xMax-xMin<36||yBot-yTop<12)return;
+ const skew=Math.min(22,(yBot-yTop)*0.55),bandW=26;
+ const cx=xMin-bandW+(xMax-xMin+bandW*2+skew)*phase;
+ const tl=Math.max(xMin,Math.min(xMax,cx)),tr=Math.max(xMin,Math.min(xMax,cx+bandW));
+ const br=Math.max(xMin,Math.min(xMax,cx+bandW-skew)),bl=Math.max(xMin,Math.min(xMax,cx-skew));
+ if(tr<=tl&&br<=bl)return;
+ p.save();
+ p.fillStyle=`rgba(255,248,220,${alpha})`;
+ p.beginPath();
+ p.moveTo(tl,yTop);p.lineTo(tr,yTop);p.lineTo(br,yBot);p.lineTo(bl,yBot);
+ p.closePath();
+ p.fill();
+ p.restore();
+}
+
+export function drawMenuEmbers(p:UIPaint,W:number,H:number,t:number,reducedMotion=false){
+ if(!p.beginPath||!p.moveTo||!p.ellipse||!p.fill||W<160||H<260)return;
+ const count=reducedMotion?6:12;
+ p.save();
+ p.fillStyle='rgba(246,210,132,0.18)';
+ p.beginPath();
+ for(let i=0;i<count;i++){
+  const speed=reducedMotion?0:0.06+(i%4)*0.02;
+  const prog=((i*0.293)+t*speed)%1;
+  const px=W*(0.08+(i*0.173)%0.84)+(reducedMotion?0:Math.sin(t*0.8+i*1.9)*10);
+  const py=H*(0.88-prog*0.76);
+  const r=2.6+(i%3)*0.9;
+  p.moveTo(px+r,py);
+  p.ellipse(px,py,r,r,0,0,Math.PI*2);
+ }
+ p.fill();
+ p.fillStyle='rgba(255,242,196,0.45)';
+ p.beginPath();
+ for(let i=0;i<count;i++){
+  const speed=reducedMotion?0:0.06+(i%4)*0.02;
+  const prog=((i*0.293)+t*speed)%1;
+  const px=W*(0.08+(i*0.173)%0.84)+(reducedMotion?0:Math.sin(t*0.8+i*1.9)*10);
+  const py=H*(0.88-prog*0.76);
+  const r=1.05;
+  p.moveTo(px+r,py);
+  p.ellipse(px,py,r,r,0,0,Math.PI*2);
+ }
+ p.fill();
+ p.restore();
+}
+
+export function drawStar(p:UIPaint,cx:number,cy:number,r:number,filled=true){
+ if(!p.beginPath||!p.moveTo||!p.lineTo||!p.closePath||!p.fill||!p.stroke)return;
+ const inner=r*0.44;
+ p.save();
+ p.beginPath();
+ for(let i=0;i<10;i++){
+  const rad=i%2===0?r:inner;
+  const a=-Math.PI/2+i*Math.PI/5;
+  const x=cx+Math.cos(a)*rad,y=cy+Math.sin(a)*rad;
+  if(i===0)p.moveTo(x,y);else p.lineTo(x,y);
+ }
+ p.closePath();
+ p.fillStyle=filled?'#FFD970':'rgba(18,32,46,0.72)';
+ p.fill();
+ p.strokeStyle=filled?'#FFF3C4':'rgba(136,154,170,0.42)';
+ p.lineWidth=filled?1.4:1;
+ p.stroke();
+ p.restore();
+}
+
+export function drawResultBadge(p:UIPaint,{x,y,w,h}:UIRect){
+ p.save();
+ p.fillStyle='rgba(14,31,45,.92)';p.fillRect?.(x,y,w,h);
+ p.strokeStyle='rgba(201,168,104,.52)';p.lineWidth=1;p.strokeRect?.(x+.5,y+.5,w-1,h-1);
+ p.fillStyle='rgba(220,185,116,.76)';p.fillRect?.(x+w*.32,y+1,w*.36,1.2);
+ if(p.fillRect){
+  p.fillStyle='rgba(244,216,152,.78)';
+  p.fillRect(x+2,y+2,5,1.2);p.fillRect(x+2,y+2,1.2,5);
+  p.fillRect(x+w-7,y+h-3.2,5,1.2);p.fillRect(x+w-3.2,y+h-7,1.2,5);
+ }
+ p.restore();
 }
 
 /**

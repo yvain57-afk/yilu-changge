@@ -1,9 +1,13 @@
 import {dragTarget} from './DragSteering';
 import {combatReviewTarget} from './CombatReviewPolicy';
 import {MenuLayers} from './MenuLayers';
-import {inset,layoutText,homeLayout} from './MenuLayout';
-import {drawButton,drawCompactPanel,drawPanel,drawTab,drawNavBar,drawMapPlaque} from './UIComponents';
-import {FullMenu,MenuHost,resultLossSummary} from './FullMenu';
+import {inset,layoutText,homeLayout,menuTopInset,battleTopInset} from './MenuLayout';
+import {drawButton,drawCompactPanel,drawPanel,drawTab,drawNavBar,drawMapPlaque,drawDetailPill,drawStar} from './UIComponents';
+import {evaluateStageRating,totalStars,formatStars} from './StageRating';
+import {NightWatch} from './NightWatch';
+import {NightWatchControls} from './NightWatchControls';
+import {NightWatchView} from './NightWatchView';
+import {FullMenu,MenuHost,MenuScreen,resultLossSummary} from './FullMenu';
 import {BRIDGE_BUILD} from './BridgeBuild';
 import {resolveWeaponPresentation,drawWeaponPresentation,presentationBounds} from './WeaponPresentation';
 import {rewardSoundContext} from './WeaponSfx';
@@ -17,35 +21,79 @@ import {reviewTarget} from './NativeReview';
 import {configureCampaignReference} from './CampaignReference';
 import {_decorator,Component,Node,UITransform,Layers,view,ResolutionPolicy,input,Input,EventTouch,sys,profiler,native} from 'cc';
 import {Platform} from '../Platform';
+import {NightPickupSound} from './NightPickupSound';
 import {PresentationAssets,PresentationKey} from '../ui/PresentationAssets';
 import {NativePaint} from './NativePaint';
+import type {ResourceScope} from './ResourcePlan';
 import {SafeErrorOverlay} from './SafeErrorOverlay';
 import {createBattle} from './battle';
 import {FormalStore,RULES_VERSION} from './store';
-import {CHAPTERS,PEOPLE,WEAPON_DATA,TREASURES,RANKS,TUNING,Slot,WeaponId,routeFor,FACTIONS,PERSON_PROFILES,personRole,MILESTONES,milestoneFor} from './data';
+import {NIGHT_GARRISONS,CHAPTERS,PEOPLE,WEAPON_DATA,TREASURES,RANKS,TUNING,Slot,WeaponId,routeFor,FACTIONS,PERSON_PROFILES,personRole,MILESTONES,milestoneFor,isFortressChapter} from './data';
 const {ccclass}=_decorator;
-declare const wx:any;
+const nightSoundWeapon={slash:'guandao',bolt:'liannu',fan:'yanlinggong',ward:'duanji',assist:'guandao',oil:'jiguannu'} as const;
 type Hit={id:string;label?:string;x:number;y:number;w:number;h:number;action:()=>void};
-type Screen='loading'|'error'|'home'|'chapters'|'prepare'|'collection'|'battle'|'pause'|'result'|'transition'|'settings'|'person'|'reward'|'render-error'|'item'|'confirm';
+type Screen=MenuScreen;
 @ccclass('FormalGame')
 export class FormalGame extends Component {
  private menuLayers!:MenuLayers;private gestureDragged=false;private reviewMenuFault='';private faultOrigin:'battle'|'menu'='battle';private faultMenuScreen:Screen='home';private isolatedInsets:{top:number;bottom:number}|null=null;
  private reviewFixtureOpened=false;private reviewStorageFailures=0;private menuAnimAcc=0;private uiSkin=true;private fullMenu=new FullMenu();private resultReceipt:any=null;private reviewProbeStage='';
+ private resourcesManaged=false;private assetTimings:{screen:string;scope:string;ms:number}[]=[];private assetSerial=0;private assetTarget:{screen:Screen;scope:ResourceScope;keys:PresentationKey[];enter?:'battle'|'night'}|null=null;
  private safeLayer!:SafeErrorOverlay;private renderFault='';private retryingRender=false;private disposed=false;
  private bridgeDiagnostics=new BridgeDiagnostics();
  private root!:Node;private bg!:Node;private ui!:Node;private paint!:NativePaint;private menu!:NativePaint;private art=new PresentationAssets();private platform!:Platform;private store!:FormalStore;private battle:ReturnType<typeof createBattle>|null=null;
- private reviewInputAge=0;private reviewEquipped=-1;private reviewFixture='';private personId='';private mapSelection=0;private screenAge=0;private animFrame=0;private lastSound='';private lastDamage=0;private lastHeavy=0;private screen:Screen='loading';private hits:Hit[]=[];private chapter=0;private page=0;private tab='companions';private runId='';private settled=false;private resultError='';private renderErrors:string[]=[];private first=false;private elapsed=0;private acc=0;private finishAge=0;private touch=-1;private lastX=0;private startX=0;private startY=0;private pressed:Hit|null=null;private loadingError='';private rev=0;private avg=60;private diagAge=0;private frames:number[]=[];private lastSize='';
+ private reviewInputAge=0;private reviewEquipped=-1;private reviewFixture='';private personId='';private mapSelection=0;private screenAge=0;private animFrame=0;private lastSound='';private lastDamage=0;private lastHeavy=0;private lastHapticPulse=0;private lastVibrateAt=-9;private screen:Screen='loading';private hits:Hit[]=[];private chapter=0;private page=0;private tab='companions';private runId='';private settled=false;private resultError='';private renderErrors:string[]=[];private first=false;private elapsed=0;private acc=0;private finishAge=0;private touch=-1;private lastX=0;private startX=0;private startY=0;private pressed:Hit|null=null;private loadingError='';private rev=0;private avg=60;private diagAge=0;private frames:number[]=[];private lastSize='';
  private frameCount=0;private frameSeconds=0;private frameOver50=0;private frameOver100=0;private frameCursor=0;private battleFrameRevision=-1;private battleFrameSize='';
  private mapScroll=0;private mapExpanded=false;private mapPanelKey='';private mapDragging=false;private lastY=0;private rewardReturn:Screen='home';private reviewReaction:any=null;
+ private night:NightWatch|null=null;
+ private nightControls=new NightWatchControls();
+ private nightView=new NightWatchView();
+ private nightPaused=false;
+ private nightSaveFailed=false;
+ private nightReward='';
+ private nightPickupSound=new NightPickupSound();
  private make(name:string,parent=this.node){const n=new Node(name);n.layer=Layers.Enum.UI_2D;parent.addChild(n);n.addComponent(UITransform);return n;}
- private get size(){const m=this.platform?.windowMetrics;const v=view.getVisibleSize();const W=m?.width||390,H=W*v.height/v.width,k=v.width/W,top=this.isolatedInsets?.top??Math.max(8,m?.safe.top||0),bottom=this.isolatedInsets?.bottom??Math.max(8,(m?.height||H)-(m?.safe.bottom||H));return{W,H,k,top,bottom,capsule:m?.capsule?{x:m.capsule.left,y:m.capsule.top,w:m.capsule.right-m.capsule.left,h:m.capsule.bottom-m.capsule.top}:null};}
+ private get battleSize(){const m=this.platform?.windowMetrics;const v=view.getVisibleSize();const W=m?.width||390,H=W*v.height/v.width,k=v.width/W,top=this.isolatedInsets?.top??battleTopInset(m?.safe.top||0,m?.capsule),bottom=this.isolatedInsets?.bottom??Math.max(8,(m?.height||H)-(m?.safe.bottom||H));return{W,H,k,top,bottom,reducedMotion:!!this.platform?.book?.data.settings.reducedMotion,capsule:m?.capsule?{x:m.capsule.left,y:m.capsule.top,w:m.capsule.right-m.capsule.left,h:m.capsule.bottom-m.capsule.top}:null};}
+ private get size(){const b=this.battleSize;if((this.screen==='battle'||this.screen==='night')||this.isolatedInsets?.top!=null)return b;const m=this.platform?.windowMetrics;return{...b,top:menuTopInset(m?.safe.top||0,m?.capsule)};}
  async start(){view.setDesignResolutionSize(720,1280,ResolutionPolicy.FIXED_WIDTH);profiler.hideStats();this.root=this.make('FormalWorld');this.bg=this.make('FormalBackground');this.ui=this.make('FormalInterface');this.paint=new NativePaint(this.root);this.menuLayers=new MenuLayers(this.ui);this.menu=this.menuLayers.fixed;this.safeLayer=new SafeErrorOverlay(this.node);
- const storage={getItem:(k:string)=>typeof wx!=='undefined'&&wx.getStorageSync?wx.getStorageSync(k)||null:(sys.isBrowser?window.localStorage:sys.localStorage).getItem(k),setItem:(k:string,v:string)=>{if(typeof wx!=='undefined'&&wx.setStorageSync)wx.setStorageSync(k,v);else(sys.isBrowser?window.localStorage:sys.localStorage).setItem(k,v);}};
+ const storage=Platform.storage();
  this.uiSkin=!(DEBUG&&sys.isBrowser&&new URLSearchParams(window.location.search).get('ui-skin')==='legacy');
- this.reviewFixture=DEBUG?(sys.isNative?native.reflection.callStaticMethod('YiluNativeBridge','reviewFixture:','')||'':sys.isBrowser?new URLSearchParams(window.location.search).get('yilu-review')||'':''):'';const fixtureMemory=new Map<string,string>();this.store=new FormalStore(this.reviewFixture?{getItem:k=>fixtureMemory.get(k)??null,setItem:(k,v)=>{if(this.reviewStorageFailures>0){this.reviewStorageFailures--;throw Error('isolated storage write failure');}fixtureMemory.set(k,v);}}:storage);this.platform=new Platform(this.node,()=>{this.cancel();if(this.screen==='battle')this.show('pause');},true);
+ this.reviewFixture=DEBUG?(sys.isNative?native.reflection.callStaticMethod('YiluNativeBridge','reviewFixture:','')||'':sys.isBrowser?new URLSearchParams(window.location.search).get('yilu-review')||'':''):'';const fixtureMemory=new Map<string,string>();this.store=new FormalStore(this.reviewFixture?{getItem:k=>fixtureMemory.get(k)??null,setItem:(k,v)=>{if(this.reviewStorageFailures>0){this.reviewStorageFailures--;throw Error('isolated storage write failure');}fixtureMemory.set(k,v);}}:storage);this.platform=new Platform(this.node,()=>{this.cancel();if(this.screen==='battle')this.show('pause');else if(this.screen==='night')this.pauseNight();},true);
+ this.platform.enableGameShareMenu();
  input.on(Input.EventType.TOUCH_START,this.down,this);input.on(Input.EventType.TOUCH_MOVE,this.move,this);input.on(Input.EventType.TOUCH_END,this.up,this);input.on(Input.EventType.TOUCH_CANCEL,this.touchCancelled,this);
+ this.resourcesManaged=true;
  (globalThis as any).__YLCG__={snapshot:()=>this.snapshot(),...(DEBUG&&this.reviewFixture?{reviewCommand:(cmd:string,value?:any)=>this.reviewCommand(cmd,value)}:{})};this.show('loading');await this.load();}
- private async load(){try{await Promise.all([NativePaint.load(),PresentationAssets.load(),this.platform.load()]);const gold=PresentationAssets.frame('gold-button');if(gold)NativePaint.textures.ui_gold=gold.texture as any;if(this.disposed)return;this.show('home');if(DEBUG&&this.reviewFixture&&!this.reviewFixtureOpened){this.reviewFixtureOpened=true;this.openReviewFixture();}else if(this.store.data.pendingRewardPresentation&&!this.store.notice){this.rewardReturn='home';this.show('reward');}}catch(e){if(this.disposed)return;this.loadingError=String(e);if(DEBUG)this.bridgeDiagnostics.event('business_error',{message:this.loadingError,scope:'load'});this.show('error');}}
+ private resourceScope(screen:Screen):ResourceScope{
+  if(DEBUG&&this.reviewFixture)return 'all';
+  if(screen==='night'||screen==='confirm'&&NativePaint.scope==='night')return 'night';
+  if(screen==='battle'||screen==='pause'||screen==='confirm'&&NativePaint.scope==='battle')return 'battle';
+  return screen==='home'||screen==='settings'?'home':'menu';
+ }
+ /** Cold entries wait for art/audio. Already-ready entries retain their synchronous menu semantics. */
+ private needsAssets(screen:Screen,enter?:'battle'|'night'){
+  if(!this.resourcesManaged)return false;
+  const scope=this.resourceScope(screen),keys=PresentationAssets.keysFor(screen);
+  if(NativePaint.readyFor(scope)&&PresentationAssets.readyFor(keys)&&(!enter||this.platform.battleReady)){
+   this.assetSerial++;this.assetTarget=null;NativePaint.retainScope(scope);PresentationAssets.retain(keys);return false;
+  }
+  this.assetTarget={screen,scope,keys,enter};this.loadingError='';this.show('loading');void this.load();return true;
+ }
+ private async load(){
+  const target=this.assetTarget||{screen:'home' as Screen,scope:this.resourceScope('home'),keys:PresentationAssets.keysFor('home')};
+  this.assetTarget=target;const serial=++this.assetSerial,started=Date.now();
+  try{
+   const pending=Promise.all([NativePaint.load(target.scope),PresentationAssets.load(DEBUG&&this.reviewFixture?undefined:target.keys),target.enter||DEBUG&&this.reviewFixture?this.platform.loadBattle():this.platform.loadMenu()]);
+   // Switching residency may detach the previous page's retained nodes. Repaint the loading fallback after that synchronous cleanup.
+   if(!this.disposed&&serial===this.assetSerial&&this.screen==='loading')this.drawMenu();
+   await pending;
+   if(this.disposed||serial!==this.assetSerial)return;
+   this.assetTimings=this.assetTimings||[];this.assetTimings.push({screen:target.screen,scope:target.scope,ms:Date.now()-started});if(this.assetTimings.length>8)this.assetTimings.shift();
+   const gold=PresentationAssets.frame('gold-button');if(gold)NativePaint.textures.ui_gold=gold.texture as any;
+   this.assetTarget=null;this.loadingError='';
+   if(target.enter==='battle')this.begin();else if(target.enter==='night')this.beginNight();else this.show(target.screen);
+   if(DEBUG&&this.reviewFixture&&!this.reviewFixtureOpened){this.reviewFixtureOpened=true;this.openReviewFixture();}
+   else if(target.screen==='home'&&this.store.data.pendingRewardPresentation&&!this.store.notice){this.rewardReturn='home';this.show('reward');}
+  }catch(e){if(this.disposed||serial!==this.assetSerial)return;this.loadingError=String(e);if(DEBUG)this.bridgeDiagnostics.event('business_error',{message:this.loadingError,scope:'load'});this.show('error');}
+ }
  /** Isolated screenshot fixtures. No persistent storage writes; never active in Release. */
  private openReviewFixture(){
   if(this.reviewFixture==='MUSIC:flow'){this.platform.book.data.settings.music=true;this.platform.book.data.settings.musicVolume=.6;this.platform.syncAudio(false);this.show('home');return;}
@@ -68,19 +116,42 @@ export class FormalGame extends Component {
   if(!this.reviewFixture.endsWith(':live'))this.battle!.pause(true);
  }
  private at(e:EventTouch){const p=e.getUILocation(),u=this.node.getComponent(UITransform)!,v=u.convertToNodeSpaceAR({x:p.x,y:p.y,z:0} as any),s=this.size;return{x:v.x/s.k+s.W/2,y:s.H/2-v.y/s.k};}
- private down(e:EventTouch){if(this.touch!==-1)return;this.touch=e.getID()??-1;const p=this.at(e);this.lastX=this.startX=p.x;this.startY=this.lastY=p.y;this.mapDragging=false;this.gestureDragged=false;this.pressed=this.hits.find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h)||null;this.platform.syncAudio(this.screen==='battle');if(this.uiSkin&&this.screen!=='battle')this.drawMenu();}
- private move(e:EventTouch){if(e.getID()!==this.touch)return;const p=this.at(e);if(this.screen==='battle'&&!this.pressed&&this.battle)this.battle.move(dragTarget(this.battle.state.heroX,this.battle.state.targetX,(p.x-this.lastX)/(this.size.W*.4)));if(['chapters','transition'].includes(this.screen)&&this.startY>this.size.top+72&&this.startY<this.menuMapMetrics().bottom){if(Math.abs(p.y-this.startY)>8)this.mapDragging=true;if(this.mapDragging){this.pressed=null;this.mapScroll=Math.max(0,Math.min(this.menuMapMetrics().maxScroll,this.mapScroll-(p.y-this.lastY)));this.drawMenu();}}if(this.uiSkin&&['prepare','person','item','reward','result','settings','confirm','error','loading'].includes(this.screen)&&this.startY>=this.fullMenu.contentTop&&this.startY<=this.fullMenu.contentBottom&&(this.gestureDragged||Math.hypot(p.y-this.startY,p.x-this.startX)>8)){this.gestureDragged=true;this.pressed=null;this.fullMenu.scrollBy(this.lastY-p.y);this.drawMenu();}this.lastY=p.y;this.lastX=p.x;}
- private up(e:EventTouch){if(e.getID()!==this.touch)return;this.platform.unlockAudio();const p=this.at(e),h=this.pressed,dragged=this.gestureDragged;this.cancel();if(h&&!dragged&&Math.abs(p.x-this.startX)<24&&Math.abs(p.y-this.startY)<24&&p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h){h.action();}else if(this.uiSkin&&this.screen!=='battle')this.drawMenu();}
- private touchCancelled(e:EventTouch){if(e.getID()!==this.touch)return;const repaint=!!this.pressed&&this.screen!=='battle';this.cancel();if(repaint)this.drawMenu();}
- private cancel(){this.touch=-1;this.pressed=null;this.gestureDragged=false;this.mapDragging=false;this.battle?.cancel();}
+ private down(e:EventTouch){
+  if(this.screen==='night'&&!this.nightPaused&&this.night?.phase==='active'){
+   const p=this.at(e);
+   if(!this.hits.some(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h)){
+    this.nightControls.down(e.getID()??0,p.x,p.y,this.size.W,this.size.H);
+    return;
+   }
+  }
+  if(this.touch!==-1)return;this.touch=e.getID()??-1;const p=this.at(e);this.lastX=this.startX=p.x;this.startY=this.lastY=p.y;this.mapDragging=false;this.gestureDragged=false;this.pressed=this.hits.find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h)||null;if(this.screen!=='night')this.platform.syncAudio(this.screen==='battle');if(this.uiSkin&&this.screen!=='battle')this.drawMenu();}
+ private move(e:EventTouch){
+  if(this.screen==='night'){
+   if(!this.nightPaused&&this.night?.phase==='active'){
+    const p=this.at(e);
+    this.nightControls.move(e.getID()??0,p.x,p.y,this.size.W,this.size.H);
+   }
+   return;
+  }
+  if(e.getID()!==this.touch)return;const p=this.at(e);if(this.screen==='battle'&&this.pressed?.id?.startsWith('skill-')&&Math.hypot(p.x-this.startX,p.y-this.startY)>10)this.pressed=null;if(this.screen==='battle'&&!this.pressed&&this.battle)this.battle.move(dragTarget(this.battle.state.heroX,this.battle.state.targetX,(p.x-this.lastX)/(this.size.W*.4)));if(['chapters','transition'].includes(this.screen)&&this.startY>this.size.top+72&&this.startY<this.menuMapMetrics().bottom){if(Math.abs(p.y-this.startY)>8)this.mapDragging=true;if(this.mapDragging){this.pressed=null;this.mapScroll=Math.max(0,Math.min(this.menuMapMetrics().maxScroll,this.mapScroll-(p.y-this.lastY)));this.drawMenu();}}if(this.uiSkin&&['prepare','person','item','reward','result','settings','confirm','error','loading','nightBrief'].includes(this.screen)&&this.startY>=this.fullMenu.contentTop&&this.startY<=this.fullMenu.contentBottom&&(this.gestureDragged||Math.hypot(p.y-this.startY,p.x-this.startX)>8)){this.gestureDragged=true;this.pressed=null;this.fullMenu.scrollBy(this.lastY-p.y);this.drawMenu();}this.lastY=p.y;this.lastX=p.x;}
+ private up(e:EventTouch){
+  if(this.screen==='night')this.nightControls.up(e.getID()??0);
+  if(e.getID()!==this.touch)return;this.platform.unlockAudio();const p=this.at(e),h=this.pressed,dragged=this.gestureDragged;
+  if(this.screen==='night')this.releaseMenuPointer();else this.cancel();
+  if(h&&!dragged&&Math.abs(p.x-this.startX)<24&&Math.abs(p.y-this.startY)<24&&p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h){h.action();}else if(this.uiSkin&&this.screen!=='battle')this.drawMenu();}
+ private touchCancelled(e:EventTouch){
+  if(this.screen==='night')this.nightControls.up(e.getID()??0);
+  if(e.getID()!==this.touch)return;const repaint=!!this.pressed&&this.screen!=='battle';if(this.screen==='night')this.releaseMenuPointer();else this.cancel();if(repaint)this.drawMenu();}
+ private releaseMenuPointer(){this.touch=-1;this.pressed=null;this.gestureDragged=false;this.mapDragging=false;}
+ private cancel(){this.nightControls?.clear();this.releaseMenuPointer();this.battle?.cancel();}
  private button(id:string,title:string,x:number,y:number,w:number,action:()=>void,primary=false,disabled=false){if(this.uiSkin){const r=this.fullMenuButton(id,title,x,y,w,action,primary,disabled);return r;}const p=this.menu;p.fillStyle=primary?'#C9A45C':'#172C40';p.strokeStyle='#8E7549';p.lineWidth=1;if(primary&&NativePaint.textures.ui_gold){const t=NativePaint.textures.ui_gold;p.drawImage('ui_gold',0,0,t.width,t.height,x,y,w,48);}else{p.fillRect(x,y,w,48);p.strokeRect(x,y,w,48);}this.label(title,x+w/2,y+24,primary?18:14,disabled?'#79818A':primary?'#182638':'#F5EFE2','center');if(!disabled)this.hits.push({id,label:title,x,y,w,h:48,action});}
  private fullMenuButton(id:string,title:string,x:number,y:number,w:number,action:()=>void,primary:boolean,disabled:boolean){drawButton(this.menu,{x,y,w,h:48},title,{tone:primary?'gold':'navy',state:disabled?'disabled':this.pressed?.id===id?'pressed':'normal',fontSize:16});if(!disabled)this.hits.push({id,label:title,x,y,w,h:48,action});}
- private label(str:string,x:number,y:number,size=14,col='#F5EFE2',align='left'){const p=this.menu;p.font=`600 ${size}px Arial`;p.fillStyle=col;p.textAlign=align;p.fillText(str,x,y);}
+ private label(str:string,x:number,y:number,size=14,col='#F5EFE2',align='left',family='Arial'){const p=this.menu;p.font=`600 ${size}px ${family}`;p.fillStyle=col;p.textAlign=align;p.fillText(str,x,y,family);}
  private title(str:string,sub:string){const s=this.size;this.menu.fillStyle='rgba(15,28,42,.92)';this.menu.fillRect(12,s.top,s.W-24,86);this.label(str,s.W/2,s.top+25,23,'#E6CD93','center');this.label(sub,s.W/2,s.top+61,13,'#D1D4D5','center');}
  private back(action=()=>this.show('home')){const s=this.size;this.button('back','返回',12,s.H-s.bottom-58,76,action);}
- private show(screen:Screen){if(screen!=='render-error')this.safeLayer?.hide();if(DEBUG){this.bridgeDiagnostics.event('screen_enter',{screen,chapter:this.chapter});if(screen==='result')this.bridgeDiagnostics.event('level_end',{chapter:this.chapter,scope:this.reviewFixture||'normal-gameplay',counts:this.battle?.diagnostics.counts});}this.cancel();this.screen=screen;this.screenAge=0;if(screen==='chapters'||screen==='transition'){this.mapSelection=Math.min(CHAPTERS.length-1,screen==='chapters'?this.store.completed:this.chapter+1);this.mapExpanded=false;this.mapScroll=mapScrollFor(screen==='transition'?this.chapter:this.mapSelection,this.menuMapMetrics());}this.rev++;this.battle?.pause(screen!=='battle');this.platform?.syncAudio(screen==='battle');this.platform?.setMusicScene(screen);this.drawMenu();}
- private drawMenu(){if(this.screen==='render-error'){this.showSafeError();return;}if(!this.platform)return;const s=this.size,{W,H,top,bottom,k}=s;this.root.setScale(k,k,1);this.ui.setScale(k,k,1);this.bg.setScale(k,k,1);this.hits=[];try{if(this.menuLayers)this.menuLayers.begin(s);else this.menu.begin(s);this.art.begin();this.root.active=['battle','pause'].includes(this.screen)||(!this.uiSkin&&this.screen==='result');this.bg.active=!this.root.active;
- if(this.bg.active){const key:PresentationKey=this.screen==='home'?'home-bg':this.screen==='chapters'?'map-bg':this.screen==='result'?'result-bg':'camp-bg';this.art.draw(this.bg,'background',key,0,0,W,H,'cover');}
+ private show(screen:Screen){if(!['loading','error','render-error'].includes(screen)&&this.needsAssets(screen))return;if(this.resourcesManaged&&!['chapters','transition','loading','error','render-error'].includes(screen)){this.mapPanelKey='';NativePaint.clearMapPanels();}if(screen!=='render-error')this.safeLayer?.hide();if(DEBUG){this.bridgeDiagnostics.event('screen_enter',{screen,chapter:this.chapter});if(screen==='result')this.bridgeDiagnostics.event('level_end',{chapter:this.chapter,scope:this.reviewFixture||'normal-gameplay',counts:this.battle?.diagnostics.counts});}this.cancel();this.screen=screen;if(screen==='home')this.night=null;this.screenAge=0;if(screen==='chapters'||screen==='transition'){this.mapSelection=Math.min(CHAPTERS.length-1,screen==='chapters'?this.store.completed:this.chapter+1);this.mapExpanded=false;this.mapScroll=mapScrollFor(screen==='transition'?this.chapter:this.mapSelection,this.menuMapMetrics());}this.rev++;this.battle?.pause(screen!=='battle');if(screen==='night')this.syncNightAudio();else{this.platform?.syncAudio(screen==='battle');this.platform?.setMusicScene(screen);}this.drawMenu();}
+ private drawMenu(){if(this.screen==='render-error'){this.showSafeError();return;}if(!this.platform)return;const s=this.size,{W,H,top,bottom,k}=s;this.root.setScale(k,k,1);this.ui.setScale(k,k,1);this.bg.setScale(k,k,1);this.hits=[];this.ui.active=this.screen!=='night';if(this.screen==='night'){this.root.active=true;this.bg.active=false;this.renderNight();return;}try{if(this.menuLayers)this.menuLayers.begin(s);else this.menu.begin(s);this.art.begin();this.root.active=['battle','pause'].includes(this.screen)||(!this.uiSkin&&this.screen==='result');this.bg.active=!this.root.active;
+ if(this.bg.active){const key:PresentationKey=this.screen==='home'?'home-bg':(this.screen==='chapters'||this.screen==='transition')?'map-bg':this.screen==='result'?'result-bg':'camp-bg';this.art.draw(this.bg,'background',key,0,0,W,H,'cover');}
  const footer=H-bottom-58;
  if(this.uiSkin){if(!['home','chapters','transition','battle','pause'].includes(this.screen)){this.menu.fillStyle='rgba(8,18,28,.45)';this.menu.fillRect(0,0,W,H);}this.fullMenu.draw(this as unknown as MenuHost);}else{
  if(this.screen==='loading'){this.title('一将成军','正在加载战场与人物');}
@@ -118,7 +189,12 @@ export class FormalGame extends Component {
  this.back();if(prep)this.button('depart','出 征',100,footer,W-116,()=>this.begin(),true);
  else this.label(this.tab==='weapons'?'永久等级 · 局内阶位每局重置':this.tab==='people'?'点选人物 · 查看经历与能力':'已获宝物可在整备时佩戴',W-15,footer+24,11,'#E6CD93','right');
  }
- if(this.screen==='battle'){this.hits.push({id:'pause',x:4,y:top,w:48,h:48,action:()=>this.show('pause')});}
+ if(this.screen==='battle'){
+  this.hits.push({id:'pause',x:4,y:top,w:48,h:48,action:()=>this.show('pause')});
+  const sk=this.battle?.skillLayout?.(s);
+  if(sk?.burst)this.hits.push({id:'skill-burst',label:'无双破阵',x:sk.burst.x,y:sk.burst.y,w:sk.burst.w,h:sk.burst.h,action:()=>{this.battle?.triggerBurstSkill?.();}});
+  if(sk?.tactic)this.hits.push({id:'skill-tactic',label:sk.info?.label||'战技',x:sk.tactic.x,y:sk.tactic.y,w:sk.tactic.w,h:sk.tactic.h,action:()=>{this.battle?.triggerTacticSkill?.();}});
+ }
  if(this.screen==='pause'){
  this.menu.fillStyle='rgba(9,19,30,.8)';this.menu.fillRect(0,0,W,H);this.title('暂 歇','松开手指后可继续出征');this.button('continue','继续战斗',32,H*.43,W-64,()=>this.show('battle'),true);this.button('restart','重新挑战',32,H*.43+64,W-64,()=>this.begin());this.button('quit','返回营地',32,H*.43+128,W-64,()=>this.show('home'));
  }
@@ -143,9 +219,12 @@ export class FormalGame extends Component {
   if(key!==this.mapPanelKey){
    this.mapPanelKey=key;
    NativePaint.loadMapPanels(panels).then(()=>{
-    if(!this.disposed&&['chapters','transition'].includes(this.screen))this.drawMenu();
+    if(!this.disposed&&key===this.mapPanelKey&&['chapters','transition'].includes(this.screen))this.drawMenu();
    }).catch(e=>{
-    this.loadingError=String(e);
+    if(this.disposed||key!==this.mapPanelKey||!['chapters','transition'].includes(this.screen))return;
+    this.loadingError=String(e);this.mapPanelKey='';
+    this.assetTarget={screen:this.screen,scope:this.resourceScope(this.screen),keys:PresentationAssets.keysFor(this.screen)};
+    this.show('error');
    });
   }
   p.fillStyle='#CCD1BA';
@@ -213,6 +292,7 @@ export class FormalGame extends Component {
    if(!open||(conquest&&i===this.chapter+1&&this.screenAge<1.2)){
     p.globalAlpha=open?Math.max(0,1-(this.screenAge-.65)/.55):1;
     const fog=p.createLinearGradient();
+    fog.bands=8;
     fog.addColorStop(0,'rgba(224,229,219,0)');
     fog.addColorStop(.5,'rgba(224,229,219,.78)');
     fog.addColorStop(1,'rgba(224,229,219,0)');
@@ -235,6 +315,17 @@ export class FormalGame extends Component {
     const plaqueText=(i+1)+' · '+CHAPTERS[i].place;
     const plaqueState=i===this.mapSelection?'selected':current?'current':!open?'locked':'cleared';
     drawMapPlaque(p,{x:a.x-66,y:y+16,w:132,h:29},plaqueText,plaqueState);
+    const chStars=this.store.data.stars?.[CHAPTERS[i].id]||(cleared?1:0);
+    if(cleared&&chStars>0){
+     p.save();
+     p.fillStyle='rgba(12,24,38,0.88)';
+     p.fillRect(a.x-27,y+46,54,15);
+     p.strokeStyle='rgba(218,184,116,0.55)';
+     p.lineWidth=1;
+     p.strokeRect?.(a.x-26.5,y+46.5,53,14);
+     p.restore();
+     for(let si=0;si<3;si++)drawStar(p,a.x+(si-1)*15,y+53.5,5.2,si<chStars);
+    }
     this.fullMenu.textRecords.push({
      text:plaqueText,
      x:a.x,
@@ -243,6 +334,12 @@ export class FormalGame extends Component {
      bounds:{x:a.x-60,y:y+18,w:120,h:25},
      layer:'fixed'
     });
+    const city=NIGHT_GARRISONS.find(g=>g.chapter===i+1);
+    if(city&&this.store.completed>=city.chapter&&y+99<m.bottom){
+     const won=this.store.data.nightGarrisons.includes(city.id),box={x:Math.max(8,Math.min(W-128,a.x-60)),y:y+65,w:120,h:44};
+     drawButton(p,box,(won?'虎符已得 · ':'夜袭 · ')+city.city,{tone:won?'navy':'gold'});
+     this.hits.push({id:'night-city-'+city.id,label:city.title,x:box.x,y:box.y,w:box.w,h:box.h,action:()=>{this.nightGarrisonId=city.id;this.show('nightBrief');}});
+    }
     this.hits.push({
      id:'level'+i,
      label:CHAPTERS[i].title+(open?'':'未至'),
@@ -255,11 +352,13 @@ export class FormalGame extends Component {
    }
   }
   const topFeather=p.createLinearGradient();
+  topFeather.bands=8;
   topFeather.addColorStop(0,'rgba(18,38,57,0.92)');
   topFeather.addColorStop(1,'rgba(18,38,57,0)');
   p.fillStyle=topFeather;
   p.fillRect(0,m.y,W,26);
   const botFeather=p.createLinearGradient();
+  botFeather.bands=8;
   botFeather.addColorStop(0,'rgba(14,29,42,0)');
   botFeather.addColorStop(1,'rgba(14,29,42,0.94)');
   p.fillStyle=botFeather;
@@ -267,17 +366,21 @@ export class FormalGame extends Component {
 
   p.fillStyle='#122639';
   p.fillRect(0,0,W,m.y);
+  let mapBackHit={x:12,y:top,w:68,h:52},mapCurrentHit={x:W-80,y:top,w:68,h:52};
   if(this.uiSkin){
-   const nav=drawNavBar(p,{x:12,y:top,w:W-24,h:m.y-top-8},{
+   const navH=m.y-top-8;
+   const nav=drawNavBar(p,{x:12,y:top,w:W-24,h:navH},{
     showBack:true,
     backLabel:'‹ 返回',
     rightLabel:'定位',
     pressedBack:this.pressed?.id==='map-back',
     pressedRight:this.pressed?.id==='map-current'
    });
+   if(nav.backHit)mapBackHit={...nav.backHit,h:Math.max(nav.backHit.h,navH)};
+   if(nav.rightHit)mapCurrentHit={...nav.rightHit,h:Math.max(nav.rightHit.h,navH)};
    const r=inset(nav.content,6);
-   const titleH=this.menuText('天下征程',{x:nav.titleRect.x,y:r.y,w:nav.titleRect.w,h:m.y-top-46},21,'#E6CD93','center');
-   const progressH=this.menuText('征程进度 · '+this.store.completed+'/20',{x:r.x,y:r.y+titleH+2,w:r.w,h:20},13,'#D5DAD7','center');
+   const titleH=this.menuText('天下征程',{x:nav.titleRect.x,y:r.y,w:nav.titleRect.w,h:m.y-top-46},21,'#E6CD93','center','"Source Han Serif SC","Songti SC","STSong",serif');
+   const progressH=this.menuText('征程进度 · '+this.store.completed+'/20 · 战星 '+totalStars(this.store.data.stars)+'/60 ★',{x:r.x,y:r.y+titleH+2,w:r.w,h:20},13,'#D5DAD7','center');
    const next=MILESTONES.find(v=>v.chapter>this.store.completed);
    this.menuText(next?'下一未领里程碑 · 第'+next.chapter+'关 '+next.title:'全部里程碑已领取',{x:r.x,y:r.y+titleH+progressH+3,w:r.w,h:m.y-top-titleH-progressH-46},12,'#BAC6CE','center');
   }else{
@@ -285,8 +388,8 @@ export class FormalGame extends Component {
    this.label('已克 '+this.store.completed+'/'+CHAPTERS.length,W/2,top+40,12,'#D4D8CF','center');
    this.label(nextMilestoneHint(this.store.completed),W/2,top+60,11,'#D4D8CF','center');
   }
-  this.hits.push({id:'map-back',label:'返回营地',x:12,y:top,w:68,h:52,action:()=>this.show('home')});
-  this.hits.push({id:'map-current',label:'回到当前',x:W-80,y:top,w:68,h:52,action:()=>{
+  this.hits.push({id:'map-back',label:'返回营地',...mapBackHit,action:()=>this.show('home')});
+  this.hits.push({id:'map-current',label:'回到当前',...mapCurrentHit,action:()=>{
    this.mapSelection=Math.min(CHAPTERS.length-1,this.store.completed);
    this.mapScroll=mapScrollFor(this.mapSelection,m);
    this.drawMenu();
@@ -296,11 +399,13 @@ export class FormalGame extends Component {
   p.fillRect(0,dy,W,H-dy);
   const r=inset(drawCompactPanel(p,{x:12,y:dy+4,w:W-24,h:H-dy-bottom-66},'normal').content,8);
   this.menuText('当前选择 · 第'+(this.mapSelection+1)+'关 '+c.place,{x:r.x,y:r.y,w:r.w-72,h:24},16,'#E6CD93');
-  this.menuText(chapterThreats(this.mapSelection),{x:r.x,y:r.y+28,w:r.w,h:24},13);
+  this.menuText((isFortressChapter(this.mapSelection)?'【雄关强敌】 ':'')+chapterThreats(this.mapSelection),{x:r.x,y:r.y+28,w:r.w,h:24},13);
   const main=c.weapon?WEAPON_DATA[c.weapon].label:c.treasure?TREASURES[c.treasure].name:PEOPLE[c.boss];
   this.menuText((owned?'已获 · ':'首胜 · ')+main,{x:r.x,y:r.y+55,w:r.w,h:20},13,'#CFC1A1');
-  this.label(this.mapExpanded?'收起 ▾':'详情 ▴',W-46,r.y+11,12,'#D1C5A8','center');
-  this.hits.push({id:'map-detail',label:'展开关卡详情',x:W-78,y:dy+5,w:66,h:48,action:()=>{
+  const detailFace={x:r.x+r.w-58,y:r.y-3,w:58,h:28};
+  drawDetailPill(p,detailFace,this.pressed?.id==='map-detail');
+  this.label(this.mapExpanded?'收起 ▾':'详情 ▴',detailFace.x+detailFace.w/2,detailFace.y+detailFace.h/2,12,'#E6D3A3','center');
+  this.hits.push({id:'map-detail',label:'展开关卡详情',x:detailFace.x-4,y:dy+5,w:66,h:48,action:()=>{
    this.mapExpanded=!this.mapExpanded;
    this.drawMenu();
   }});
@@ -425,7 +530,7 @@ export class FormalGame extends Component {
   if(kind==='item'){this.fullMenu.detailId=arg||'liannu';this.fullMenu.detailKind=TREASURES[arg]?'treasure':'weapon';this.show('item');return;}
   if(kind==='loading'||kind==='error'){this.loadingError='隔离验证：资源加载失败，请重试';this.show(kind);return;}
   if(kind==='save-error'){this.reviewStorageFailures=1;this.store.save();this.show('home');return;}
-  if(['result','defeat','pause','regression'].includes(kind)){this.chapter=10;this.begin();if(kind==='regression')return;const st=this.battle!.state;if(kind==='pause'){this.show('pause');return;}st.troops=kind==='defeat'?0:55;st.ended=true;st.defeatedOfficerIds=CHAPTERS[10].enemy.slice();st.defeatedBossId=CHAPTERS[10].boss;const before=this.store.data.xp;const saved=this.store.settle({id:this.runId,chapter:10,won:st.troops>0,troops:st.troops,treasures:[],defeatedBossId:st.defeatedBossId,defeatedOfficerIds:st.defeatedOfficerIds,practiceSegments:[1],effectiveHits:5});this.resultReceipt={runId:this.runId,saved,xp:this.store.data.xp-before,items:this.store.data.pendingRewardPresentation?.items||[]};this.settled=true;this.show('result');return;}
+  if(['result','defeat','pause','regression'].includes(kind)){this.chapter=10;this.begin();if(kind==='regression')return;const st=this.battle!.state;if(kind==='pause'){this.show('pause');return;}st.troops=kind==='defeat'?0:55;st.ended=true;st.defeatedOfficerIds=CHAPTERS[10].enemy.slice();st.defeatedBossId=CHAPTERS[10].boss;const rating=evaluateStageRating({won:st.troops>0,troops:st.troops,peakTroops:st.peakTroops||st.troops,hitTaken:st.stats?.hitTaken||0,bursts:st.momentum?.bursts||0,skillsUsed:st.skillsUsed||0});const before=this.store.data.xp;const saved=this.store.settle({id:this.runId,chapter:10,won:st.troops>0,troops:st.troops,treasures:[],defeatedBossId:st.defeatedBossId,defeatedOfficerIds:st.defeatedOfficerIds,practiceSegments:[1],effectiveHits:5,stars:rating.stars});this.resultReceipt={runId:this.runId,saved,xp:this.store.data.xp-before,rating,items:this.store.data.pendingRewardPresentation?.items||[]};this.settled=true;this.show('result');return;}
   if(kind==='migration'){const d=JSON.parse(JSON.stringify(this.store.data));d.schemaVersion=2;d.claimed=d.claimed.filter((x:string)=>!x.startsWith('milestone:'));d.badges=[];d.pendingRewardPresentation=null;const mem=new Map<string,string>([['yilu-changge-formal-v2',JSON.stringify(d)]]);this.store=new FormalStore({getItem:k=>mem.get(k)||null,setItem:(k,v)=>{mem.set(k,v);}});this.rewardReturn='home';this.show('reward');return;}
   this.show(kind==='map'?'chapters':kind==='settings'?'settings':'home');
  }
@@ -448,7 +553,7 @@ export class FormalGame extends Component {
    if(value?.support&&!this.store.equipSupport(value.support))throw Error('r3_unavailable_support');
    for(const [slot,id] of Object.entries(value?.slots||{}))if(id&&!this.store.equipTreasure(String(id)))throw Error('r3_unavailable_treasure:'+id);
    this.begin();
-   this.battle=createBattle({chapter:this.chapter,lineup:this.store.loadout(),renderer:this.paint,viewport:this.size,diagnostic:true,runId:this.runId,seed:Number(value?.seed)||71,noFriendlyFire:value?.noFriendlyFire===true});
+   this.battle=createBattle({chapter:this.chapter,lineup:this.store.loadout(),renderer:this.paint,viewport:this.battleSize,diagnostic:true,runId:this.runId,seed:Number(value?.seed)||71,noFriendlyFire:value?.noFriendlyFire===true});
    return true;
   }
   if(cmd==='r3-actor-cycle'&&this.battle){const st=this.battle.state;st.course=[];st.ents=[];st.courseLen=1e9;st.troops=st.troopShown=46;st.tier=2;st.arms='fire';st.show=0;return true;}
@@ -464,6 +569,7 @@ export class FormalGame extends Component {
   if(cmd==='fault'){this.reviewProbeStage=String(value);return true;}
   if(cmd==='presentation'&&this.battle){const st=this.battle.state,w=WEAPON_DATA[value.weapon as WeaponId];if(!w||!(value.mount===null||['chitu','dilu','jingfan','jueying'].includes(value.mount)))return false;st.weapon=value.weapon;st.slots.ma.id=value.mount;st.tier=value.tier||3;st.show=0;st.ents=[];st.waves=[];st.arrows=[];st.heroX=st.targetX=Number(value.x||0);st.t=Number(value.gait||0)*.15;if(value.gait!==undefined)st.dist=Number(value.gait)/(.9*1.7);st.atkT=value.pose==='run'?w.wind+w.rel+w.rec+.01:value.pose==='wind'?w.wind*.3:value.pose==='rel'?w.wind+w.rel*.5:w.wind+w.rel+w.rec*.8;this.battle.pause(true);return true;}
   if(cmd==='boss'&&this.battle){const st=this.battle.state;st.course=[];st.ents=[];st.dist=st.courseLen+6;st.defeatedOfficerIds=CHAPTERS[this.chapter].enemy.slice();this.battle.step();return true;}
+  if(cmd==='cinema-preview'&&this.battle){const st=this.battle.state;if(value==='burst'){st.momentum.until=st.t+6;st.momentum.charge=0;st.momentumStats={active:true,remaining:6,charge:0,combo:15,damage:1.18,speed:1.12};st.cinema={kind:'burst',title:'破阵爆发',subtitle:'威力 +18% · 攻速 +12%',portraitKey:null,accentColor:'#F7B94B',age:0.35,life:1.7,priority:3};}else if(value==='boss'&&st.boss){st.cinema={kind:'boss',title:'敌将 · '+st.boss.name,subtitle:st.boss.weapon+' · 迎战',portraitKey:MANIFEST.frames['c20_portrait_'+st.boss.person]?'c20_portrait_'+st.boss.person:MANIFEST.frames['g_portrait_'+st.boss.person]?'g_portrait_'+st.boss.person:null,accentColor:'#E85B48',age:0.35,life:1.8,priority:3};}return true;}
   if(cmd==='review-target'&&this.battle){this.battle.move(reviewTarget(this.battle.snapshot()));return true;}
   return false;
  }
@@ -544,12 +650,126 @@ export class FormalGame extends Component {
   const dense=this.reviewFixture.endsWith('dense');for(let i=0;i<(dense?18:4);i++)st.ents.push({id:90000+stage*100+i,type:'enemy',x:(i%3-1)*.22,d:st.dist+10+Math.floor(i/3)*1.5,hp:20,max:20,walk:0,dead:0,elite:i%2===0});
   st.ents.push({id:91000+stage,type:'crate',kind:'grain',x:0,d:st.dist+4,hp:12,max:12,open:0,hitT:0});st.ents.push({id:92000+stage,type:'gate',x:0,d:st.dist+7,val:2,passed:false});
  }
- private begin(){if(!this.store.unlocked(this.chapter))return;if(this.store.data.pendingRewardPresentation&&!this.store.notice&&!this.reviewFixture){this.rewardReturn='prepare';this.show('reward');return;}if(this.store.notice&&!this.store.retry()){this.drawMenu();return;}this.runId=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);this.first=!this.store.data.cleared.includes(CHAPTERS[this.chapter].id);this.settled=false;this.resultError='';this.acc=0;this.finishAge=0;this.elapsed=0;this.frames=[];this.frameCount=0;this.frameSeconds=0;this.frameOver50=0;this.frameOver100=0;this.frameCursor=0;this.lastSound='';this.lastDamage=0;this.lastHeavy=0;this.battle?.clearAudioEvents();this.platform.stopEffects();this.reviewReaction=null;let probeArmed=DEBUG&&this.reviewFixture==='REG:fault';this.battle=createBattle({renderProbe:(stage:string)=>{if((probeArmed&&stage==='hud')||(DEBUG&&this.reviewProbeStage===stage)){this.reviewProbeStage='';probeArmed=false;throw Error('injected regression HUD failure');}},chapter:this.chapter,lineup:this.store.loadout(),renderer:this.paint,viewport:this.size,diagnostic:DEBUG,runId:this.runId});if(DEBUG)this.bridgeDiagnostics.event('level_start',{chapter:this.chapter,scope:this.reviewFixture||'normal-gameplay'});this.show('battle');}
+ private begin(){if(!this.store.unlocked(this.chapter))return;if(this.store.data.pendingRewardPresentation&&!this.store.notice&&!this.reviewFixture){this.rewardReturn='prepare';this.show('reward');return;}if(this.store.notice&&!this.store.retry()){this.drawMenu();return;}if(this.needsAssets('battle','battle'))return;this.runId=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);this.first=!this.store.data.cleared.includes(CHAPTERS[this.chapter].id);this.settled=false;this.resultError='';this.acc=0;this.finishAge=0;this.elapsed=0;this.frames=[];this.frameCount=0;this.frameSeconds=0;this.frameOver50=0;this.frameOver100=0;this.frameCursor=0;this.lastSound='';this.lastDamage=0;this.lastHeavy=0;this.lastHapticPulse=0;this.lastVibrateAt=-9;this.battle?.clearAudioEvents();this.platform.stopEffects();this.reviewReaction=null;let probeArmed=DEBUG&&this.reviewFixture==='REG:fault';this.battle=createBattle({renderProbe:(stage:string)=>{if((probeArmed&&stage==='hud')||(DEBUG&&this.reviewProbeStage===stage)){this.reviewProbeStage='';probeArmed=false;throw Error('injected regression HUD failure');}},chapter:this.chapter,lineup:this.store.loadout(),renderer:this.paint,viewport:this.battleSize,diagnostic:DEBUG,runId:this.runId});if(DEBUG)this.bridgeDiagnostics.event('level_start',{chapter:this.chapter,scope:this.reviewFixture||'normal-gameplay'});this.show('battle');}
+ nightGarrisonId:string|null=null;
+ private beginNight(){
+  if(this.store.notice&&!this.store.retry()){this.drawMenu();return;}
+  if(this.needsAssets('night','night'))return;
+  this.battle?.clearAudioEvents();
+  this.battle=null;
+  this.platform.stopEffects();
+  this.runId='night-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+  const loadout=this.store.loadout();
+  const city=this.store.unlockedNightGarrisons.find(g=>g.id===this.nightGarrisonId);
+  this.nightGarrisonId=city?.id||null;
+  this.night=new NightWatch(undefined,loadout.startWeaponId,{
+   weaponLevel:loadout.weaponLevels[loadout.startWeaponId]||1,companions:loadout.companions,treasures:loadout.treasures,
+   captures:loadout.captures,garrisonId:city?.id,bossTitle:city?.bossTitle,fallbackOfficer:city?.officer
+  });
+  this.nightReward='';
+  this.nightPickupSound=new NightPickupSound();
+  this.nightSaveFailed=false;
+  this.nightPaused=false;
+  this.frames=[];this.frameCount=0;this.frameSeconds=0;this.frameOver50=0;this.frameOver100=0;this.frameCursor=0;
+  this.show('night');
+ }
+ private syncNightAudio(){
+  const active=!this.nightPaused&&this.night?.phase==='active';
+  this.platform.syncAudio(active);
+  this.platform.setMusicScene(active?'battle':this.night?.phase==='won'||this.night?.phase==='lost'?'result':'pause');
+ }
+ private pauseNight(){
+  this.cancel();
+  if(this.night?.phase!=='active'||this.nightPaused)return;
+  this.nightPaused=true;
+  this.syncNightAudio();
+  this.renderNight();
+ }
+ private saveNightResult(){
+  const n=this.night;
+  if(!n||(n.phase!=='won'&&n.phase!=='lost'))return;
+  const receipt=this.store.settleNightWatch(n.phase==='won',n.kills,this.nightGarrisonId,(['slash','ward','bolt','fan'] as const).filter(id=>n.weapons[id]>=4));
+  this.nightSaveFailed=!receipt.saved;
+  this.nightReward=!receipt.saved?'战绩未保存，请重试':receipt.xp?(this.nightGarrisonId?'守城虎符 · 行军开局 +2 · 军功 +':'演武首胜 · 军功 +')+receipt.xp:
+   n.phase==='won'?'守城首胜军功已领取':'校场最高击退 '+this.store.nightBestKills+' 人';
+ }
+ private nightAction(id:string){
+  const n=this.night;
+  if(!n)return;
+  if(id==='night-home'&&(this.nightPaused||this.nightSaveFailed)){
+   this.fullMenu.confirmTitle=this.nightSaveFailed?'放弃未保存的战绩？':'撤回营地？';
+   this.fullMenu.confirmText=this.nightSaveFailed?'返回营地将放弃本次未保存的成绩。点返回可继续重试保存。':'本次夜守将结束，已领取的军功和最高战绩保留。';
+   this.fullMenu.confirmActions=[{id:'night-retreat',label:'撤回营地',action:()=>this.show('home')}];
+   this.fullMenu.confirmReturn='night';
+   this.show('confirm');return;
+  }
+  if(id==='night-home'){this.show('home');return;}
+  if(id==='night-retry'){this.beginNight();return;}
+  if(id==='night-pause'){this.pauseNight();return;}
+  if(id==='night-assist'){
+   if(!this.nightPaused && n.triggerAssist())this.renderNight();
+   return;
+  }
+  if(id==='night-resume')this.nightPaused=false;
+  if(id==='night-save')this.saveNightResult();
+  if(id.startsWith('night-upgrade-')){
+   const choice=n.choices[Number(id.slice('night-upgrade-'.length))];
+   if(choice)n.choose(choice.id);
+  }
+  this.cancel();
+  this.syncNightAudio();
+  this.renderNight();
+ }
+ private renderNight(dt=0){
+  if(!this.night)return;
+  try{
+   this.nightView.render(this.paint,this.night,this.size,this.nightPaused,this.nightReward,this.nightSaveFailed,{stick:this.nightControls.stick,dt});
+   const actions=this.nightView.actions;
+   this.hits.length=actions.length;
+   for(let i=0;i<actions.length;i++){
+    const h=actions[i],old=this.hits[i];
+    if(old&&old.id===h.id&&old.label===h.label&&old.x===h.x&&old.y===h.y&&old.w===h.w&&old.h===h.h)continue;
+    const id=h.id;
+    this.hits[i]={...h,action:()=>this.nightAction(id)};
+   }
+  }catch(error){
+   this.nightPaused=this.night.phase==='active';
+   this.enterRenderError(error,'menu');
+  }
+ }
+ private updateNight(dt:number){
+  const n=this.night;
+  if(!n||this.nightPaused||n.phase!=='active')return;
+  const hp=n.player.hp,before=n.elapsed,pickups=n.collectedOrbs;
+  this.recordFrame(dt);
+  n.step(dt,this.nightControls.moveX,this.nightControls.moveY);
+  if(n.elapsed!==before){
+   const pickupGain=this.nightPickupSound.collect(n.elapsed,n.collectedOrbs-pickups,this.fullMenu.reducedMotion);
+   if(pickupGain!==undefined)this.platform.sound('gather',undefined,pickupGain);
+   if(n.events.length){
+    this.platform.consumeSoundEvents(n.events.map(ev=>{
+     const soundId=this.runId+':'+ev.id,impact=ev.kind==='oil';
+     return {eventId:soundId,runId:this.runId,attackId:soundId,tick:Math.round(n.elapsed*60),
+      projectileId:null,source:ev.kind==='assist'?'companion':'hero',sourceActorId:'night-'+ev.kind,
+      weaponId:nightSoundWeapon[ev.kind],arms:null,phase:impact?'impact':'release',
+      targetKind:impact?'enemy':'none',material:impact?'metal':'none',heavy:ev.crit};
+    }));
+   }
+   if(n.player.hp<hp){this.platform.sound('hurt');this.platform.vibrate();}
+   this.platform.pumpSound();
+   if((n.phase as NightWatch['phase'])!=='active'){
+    this.cancel();
+    this.saveNightResult();
+    this.syncNightAudio();
+   }
+  }
+  this.renderNight(dt);
+ }
  private recordFrame(dt:number){this.frameCount++;this.frameSeconds+=dt;if(dt>.05)this.frameOver50++;if(dt>.1)this.frameOver100++;if(this.frames.length<600)this.frames.push(dt);else{this.frames[this.frameCursor]=dt;this.frameCursor=(this.frameCursor+1)%600;}}
- update(dt:number){if(!this.platform||!Number.isFinite(dt)||dt<0)return;this.platform.updateMusic(dt);if(DEBUG)this.bridgeDiagnostics.sample(dt,this.screen,this.chapter,this.screen==='battle'?this.battle?.diagnostics.counts:null,this.platform.windowMetrics);if(DEBUG){this.nativeCampaignInput(dt);this.soundFixtureInput(dt);this.musicReviewInput(dt);}if(DEBUG&&sys.isNative&&(this.diagAge+=dt)>.2){this.diagAge=0;native.reflection.callStaticMethod('YiluNativeBridge','reviewState:',JSON.stringify({screen:this.screen,battle:this.battle?.snapshot(),save:this.store?.data}));native.fileUtils.writeStringToFile(JSON.stringify(this.snapshot()),native.fileUtils.getWritablePath()+'yilu-diagnostics.json');}if(sys.isNative&&this.screen==='battle'&&this.battle)native.reflection.callStaticMethod('YiluNativeBridge','position:',String(this.battle.state.targetX));this.screenAge+=dt;this.menuAnimAcc+=dt;const menuAnimating=this.uiSkin?(!this.fullMenu.reducedMotion&&((this.screen==='transition'&&this.screenAge<1.3)||(this.screen==='reward'&&this.screenAge<2.8))):['chapters','transition','reward'].includes(this.screen);if(menuAnimating&&this.menuAnimAcc>=.09){this.menuAnimAcc=0;this.drawMenu();}const s=this.size,signature=[s.W,s.H,s.top,s.bottom,this.platform.windowMetrics.revision].join(':');if(signature!==this.lastSize){this.lastSize=signature;this.drawMenu();}if(this.screen==='battle'&&this.battle){this.recordFrame(dt);this.acc+=Math.min(.1,dt);while(this.acc>=1/60){this.battle.step();this.acc-=1/60;}if(!this.battle.state.ended)this.elapsed+=dt;const st=this.battle.state;if(st.ended){this.finishAge+=dt;if(!this.settled){const xpBefore=this.store.data.xp;try{const saved=this.store.settle({id:this.runId,chapter:this.chapter,won:st.troops>0,troops:st.troops,treasures:st.runGot,weapons:st.runWeapons,defeatedOfficerIds:st.defeatedOfficerIds,defeatedBossId:st.defeatedBossId,practiceSegments:this.battle.snapshot().progressEligible||[],effectiveHits:this.battle.totals.damage,routeXP:this.battle.snapshot().routeXP});this.resultReceipt={runId:this.runId,won:st.troops>0,firstClear:this.first,saved,xp:this.store.data.xp-xpBefore,items:this.store.data.pendingRewardPresentation?.items||[]};}catch(e){this.resultError=String(e);if(DEBUG)this.bridgeDiagnostics.event('business_error',{message:this.resultError,scope:'settlement'});this.store.notice='结算保存异常，当前结果保留，请重试保存。';}finally{this.settled=true;}}if(this.finishAge>1.6){this.rewardReturn='result';this.show(this.store.data.pendingRewardPresentation&&!this.store.notice?'reward':'result');}}this.platform.consumeSoundEvents(this.battle.drainAudioEvents());if(st.ended){this.platform.syncAudio(false);this.platform.setMusicScene('result');}const last=st.log[st.log.length-1],rewardContext=last?rewardSoundContext(this.runId,last):undefined,key=rewardContext?.eventId||'';if(key!==this.lastSound){this.lastSound=key;if(last?.kind==='gate'||last?.kind==='crate'||last?.kind==='weapon')this.platform.sound('gather',rewardContext);if(last?.kind==='boss'){if(/收服|结盟|寻访|击败/.test(last.msg))this.platform.sound('gather',rewardContext);}}const dmg=this.battle.totals.damage;if(dmg>this.lastDamage){this.lastDamage=dmg;const heavy=(st.nextHeavyHold||0)>this.lastHeavy;if(heavy){this.lastHeavy=st.nextHeavyHold;this.platform.vibrate();}}}
+ update(dt:number){if(!this.platform||!Number.isFinite(dt)||dt<0)return;this.platform.updateMusic(dt);if(DEBUG)this.bridgeDiagnostics.sample(dt,this.screen,this.chapter,this.screen==='battle'?this.battle?.diagnostics.counts:null,this.platform.windowMetrics);if(DEBUG){this.nativeCampaignInput(dt);this.soundFixtureInput(dt);this.musicReviewInput(dt);}if(DEBUG&&sys.isNative&&(this.diagAge+=dt)>.2){this.diagAge=0;native.reflection.callStaticMethod('YiluNativeBridge','reviewState:',JSON.stringify({screen:this.screen,battle:this.battle?.snapshot(),save:this.store?.data}));native.fileUtils.writeStringToFile(JSON.stringify(this.snapshot()),native.fileUtils.getWritablePath()+'yilu-diagnostics.json');}if(sys.isNative&&this.screen==='battle'&&this.battle)native.reflection.callStaticMethod('YiluNativeBridge','position:',String(this.battle.state.targetX));this.screenAge+=dt;this.menuAnimAcc+=dt;const menuAnimating=this.uiSkin?(!this.fullMenu.reducedMotion&&(this.screen==='home'||(this.screen==='result'&&this.screenAge<1.6)||(this.screen==='transition'&&this.screenAge<1.3)||(this.screen==='reward'&&this.screenAge<2.8))):['chapters','transition','reward'].includes(this.screen);if(menuAnimating&&this.menuAnimAcc>=.075){this.menuAnimAcc=0;this.drawMenu();}const s=this.size,signature=[s.W,s.H,s.top,s.bottom,this.platform.windowMetrics.revision].join(':');if(signature!==this.lastSize){this.lastSize=signature;this.drawMenu();}if(this.screen==='night'){this.updateNight(dt);return;}if(this.screen==='battle'&&this.battle){this.recordFrame(dt);this.acc+=Math.min(.1,dt);while(this.acc>=1/60){this.battle.step();this.acc-=1/60;}if(!this.battle.state.ended)this.elapsed+=dt;const st=this.battle.state;if(st.ended){this.finishAge+=dt;if(!this.settled){const xpBefore=this.store.data.xp;const rating=evaluateStageRating({won:st.troops>0,troops:st.troops,peakTroops:st.peakTroops||st.troops,hitTaken:st.stats?.hitTaken||0,bursts:st.momentum?.bursts||0,skillsUsed:st.skillsUsed||0});try{const saved=this.store.settle({id:this.runId,chapter:this.chapter,won:st.troops>0,troops:st.troops,treasures:st.runGot,weapons:st.runWeapons,defeatedOfficerIds:st.defeatedOfficerIds,defeatedBossId:st.defeatedBossId,practiceSegments:this.battle.snapshot().progressEligible||[],effectiveHits:this.battle.totals.damage,routeXP:this.battle.snapshot().routeXP,stars:rating.stars});this.resultReceipt={runId:this.runId,won:st.troops>0,firstClear:this.first,saved,xp:this.store.data.xp-xpBefore,rating,items:this.store.data.pendingRewardPresentation?.items||[]};}catch(e){this.resultError=String(e);if(DEBUG)this.bridgeDiagnostics.event('business_error',{message:this.resultError,scope:'settlement'});this.store.notice='结算保存异常，当前结果保留，请重试保存。';}finally{this.settled=true;}}if(this.finishAge>1.6){this.rewardReturn='result';this.show(this.store.data.pendingRewardPresentation&&!this.store.notice?'reward':'result');}}this.platform.consumeSoundEvents(this.battle.drainAudioEvents());if(st.ended){this.platform.syncAudio(false);this.platform.setMusicScene('result');}const last=st.log[st.log.length-1],rewardContext=last?rewardSoundContext(this.runId,last):undefined,key=rewardContext?.eventId||'';if(key!==this.lastSound){this.lastSound=key;if(last?.kind==='gate'||last?.kind==='crate'||last?.kind==='weapon')this.platform.sound('gather',rewardContext);if(last?.kind==='boss'){if(/收服|结盟|寻访|击败/.test(last.msg))this.platform.sound('gather',rewardContext);}}const dmg=this.battle.totals.damage;if(dmg>this.lastDamage){this.lastDamage=dmg;const heavy=(st.nextHeavyHold||0)>this.lastHeavy;if(heavy){this.lastHeavy=st.nextHeavyHold;if(this.elapsed-this.lastVibrateAt>=0.18){this.lastVibrateAt=this.elapsed;this.platform.vibrate();}}}if((st.hapticPulse||0)>this.lastHapticPulse){this.lastHapticPulse=st.hapticPulse;if(this.elapsed-this.lastVibrateAt>=0.18){this.lastVibrateAt=this.elapsed;this.platform.vibrate();}}}
  this.platform.pumpSound();
  // A paused battle is static. Keep its committed frame until navigation or viewport changes.
- if(this.battle&&(['battle','pause'].includes(this.screen)||(!this.uiSkin&&this.screen==='result'))&&(this.screen==='battle'||this.battleFrameRevision!==this.rev||this.battleFrameSize!==signature)){try{this.battle.render(s);this.battleFrameRevision=this.rev;this.battleFrameSize=signature;}catch(e){this.enterRenderError(e);}}}
+ if(this.battle&&(['battle','pause'].includes(this.screen)||(!this.uiSkin&&this.screen==='result'))&&(this.screen==='battle'||this.battleFrameRevision!==this.rev||this.battleFrameSize!==signature)){try{this.battle.render(this.battleSize);this.battleFrameRevision=this.rev;this.battleFrameSize=signature;}catch(e){this.enterRenderError(e);}}}
  private enterRenderError(error:unknown,origin:'battle'|'menu'='battle'){
   this.faultOrigin=origin;if(origin==='menu')this.faultMenuScreen=this.screen;this.menuLayers?.abort();this.paint?.abortFrame();
   this.renderFault=String(error);this.battle?.pause(true);this.battle?.clearAudioEvents();this.platform.syncAudio(false);this.platform.stopEffects();this.acc=0;this.cancel();this.screen='render-error';this.platform.setMusicScene('render-error');this.menu.abortFrame();this.bg.active=false;this.art.end();
@@ -557,8 +777,8 @@ export class FormalGame extends Component {
   this.showSafeError();
  }
  private showSafeError(){const s=this.size;this.safeLayer.show(s,this.renderFault,this.retryingRender);this.hits=this.retryingRender?[]:[{id:'retry-render',label:'重新载入并恢复',x:24,y:s.H*.56,w:s.W-48,h:48,action:()=>{void this.retryRender();}},{id:'safe-home',label:'返回营地',x:24,y:s.H*.56+64,w:s.W-48,h:48,action:()=>{this.battle?.clearAudioEvents();this.show('home');}}];if(sys.isNative)native.reflection.callStaticMethod('YiluNativeBridge','syncButtons:',JSON.stringify({width:s.W,height:s.H,buttons:this.hits.map(({id,label,x,y,w,h})=>({id,label,x,y,w,h}))}));}
- private async retryRender(){if(this.retryingRender)return;this.retryingRender=true;this.showSafeError();try{await NativePaint.load();if(this.disposed)return;
-  if(this.faultOrigin==='battle'&&!this.battle?.retryRender(this.size))throw Error(this.battle?.diagnostics.renderFailure?.message||'画面仍未就绪');
+ private async retryRender(){if(this.retryingRender)return;this.retryingRender=true;this.showSafeError();try{await NativePaint.load(this.resourceScope(this.faultOrigin==='battle'?'battle':this.faultMenuScreen));if(this.disposed)return;
+  if(this.faultOrigin==='battle'&&!this.battle?.retryRender(this.battleSize))throw Error(this.battle?.diagnostics.renderFailure?.message||'画面仍未就绪');
   this.renderFault='';this.retryingRender=false;this.acc=0;this.show(this.faultOrigin==='menu'?this.faultMenuScreen:'battle');
  }catch(e){this.retryingRender=false;this.renderFault=String(e);if(!this.disposed)this.showSafeError();}}
  private menuProbe(stage:string){if(DEBUG&&this.reviewFixture&&this.reviewMenuFault===stage){this.reviewMenuFault='';throw Error('injected menu '+stage+' failure');}}
@@ -575,9 +795,9 @@ export class FormalGame extends Component {
   const bottom=s.H-s.bottom-drawer,height=Math.max(120,bottom-y),step=Math.max(122,(s.H-s.bottom-baseDrawer-y)/3.5),panel=step*4;
   return{y,bottom,height,step,panel,total:panel*5,maxScroll:Math.max(0,panel*5-height)};
  }
- private menuText(text:string,r:{x:number;y:number;w:number;h:number},size=14,color='#D5DAD7',align='left'){
-  const v=layoutText(text,r.w,size,this.menuLayers?this.menuLayers.measure.bind(this.menuLayers):this.menu.measure.bind(this.menu));v.lines.forEach((t,i)=>{const x=align==='center'?r.x+r.w/2:r.x,y=r.y+v.lineHeight/2+i*v.lineHeight,w=this.menuLayers?this.menuLayers.measure(t,size):this.menu.measure(t,size);this.label(t,x,y,size,color,align);this.fullMenu.textRecords.push({text:t,x,y,size,bounds:{x:align==='center'?x-w/2:x,y:y-size*.6,w,h:size*1.2},container:r,layer:'fixed'});});return v.height;
+ private menuText(text:string,r:{x:number;y:number;w:number;h:number},size=14,color='#D5DAD7',align='left',family='Arial'){
+  const v=layoutText(text,r.w,size,this.menuLayers?this.menuLayers.measure.bind(this.menuLayers):this.menu.measure.bind(this.menu));v.lines.forEach((t,i)=>{const x=align==='center'?r.x+r.w/2:r.x,y=r.y+v.lineHeight/2+i*v.lineHeight,w=this.menuLayers?this.menuLayers.measure(t,size):this.menu.measure(t,size);this.label(t,x,y,size,color,align,family);this.fullMenu.textRecords.push({text:t,x,y,size,bounds:{x:align==='center'?x-w/2:x,y:y-size*.6,w,h:size*1.2},container:r,layer:'fixed'});});return v.height;
  }
- snapshot(){const person=this.screen==='person'?{id:this.personId,valid:Object.prototype.hasOwnProperty.call(PEOPLE,this.personId),known:[...this.store.data.captures,...this.store.data.visits,...this.store.data.allies,...this.store.data.seen].includes(this.personId),title:PEOPLE[this.personId]||null,profile:PERSON_PROFILES[this.personId]||null}:null;return{musicReview:this.reviewFixture==='MUSIC:flow'?{seconds:this.musicReviewAge,stage:this.musicReviewStage}:null,person,ui:{skin:this.uiSkin?'full':'legacy',scroll:this.fullMenu.scroll,maxScroll:this.fullMenu.maxScroll,texts:this.fullMenu.textRecords,items:this.fullMenu.itemRecords,contentHeight:this.fullMenu.contentHeight,viewport:{top:this.fullMenu.contentTop,bottom:this.fullMenu.contentBottom},layers:this.menuLayers?.diagnostics,filter:this.fullMenu.filter,reducedMotion:this.fullMenu.reducedMotion},build:BRIDGE_BUILD,verificationScope:this.reviewFixture?'isolated-'+(sys.isNative?'native':'browser')+'-visual-fixture:'+this.reviewFixture:'normal-gameplay',version:TUNING.version,engine:sys.isNative?'Cocos native Sprite/Graphics/Label':'Cocos WebGL Sprite/Graphics/Label',screen:this.screen,chapter:this.chapter,runId:this.runId,revision:this.rev,save:JSON.parse(JSON.stringify(this.store?.data||{})),saveNotice:this.store?.notice,battle:this.battle?.snapshot(),ledger:this.battle?.ledger.slice(-100),diagnostics:this.battle?.diagnostics,buttons:this.hits.map(({id,label,x,y,w,h})=>({id,label,x,y,w,h})),viewport:this.platform?.windowMetrics,nativeNodes:this.paint?.activeNodes,frameState:{generation:this.paint?.generation,lastFrameCommitted:this.paint?.lastFrameCommitted,abortedFrames:this.paint?.abortedFrames,submissions:this.paint?.submissions.filter(x=>x.role!=='decoration'),resourceErrors:this.paint?.resourceErrors,renderFault:this.renderFault},createdNodes:this.paint?.createdNodes,invalidRects:[...Array.from(this.paint?.invalidRects||[]),...Array.from(this.menu?.invalidRects||[])],renderErrors:this.renderErrors,foregroundElapsedSeconds:this.elapsed,resultReadyLatencySeconds:this.finishAge,resultError:this.resultError,missingArt:[...Array.from(this.paint?.missing||[]),...Array.from(this.menu?.missing||[])],performance:{sampleCount:this.frameCount,windowSampleCount:this.frames.length,over50ms:this.frameOver50,over100ms:this.frameOver100,p95ms:[...this.frames].sort((a,b)=>a-b)[Math.floor(this.frames.length*.95)]*1000||0,scope:'foreground battle frame intervals; p95 uses latest 600 frames; totals cover current run, native host dependent'},fps:this.frameSeconds?this.frameCount/this.frameSeconds:0,map:{scroll:this.mapScroll,selected:this.mapSelection,expanded:this.mapExpanded,cachedPanels:NativePaint.mapWanted.size,metrics:this.menuMapMetrics()},reward:this.store?.data.pendingRewardPresentation,audio:this.platform?.audioState,error:this.loadingError};}
- onDestroy(){this.disposed=true;this.safeLayer?.destroy();this.bridgeDiagnostics.close();input.off(Input.EventType.TOUCH_START,this.down,this);input.off(Input.EventType.TOUCH_MOVE,this.move,this);input.off(Input.EventType.TOUCH_END,this.up,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchCancelled,this);this.paint?.destroy();if(this.menuLayers)this.menuLayers.destroy();else this.menu?.destroy();this.art.destroy();this.platform?.destroy();}
+ snapshot(){const person=this.screen==='person'?{id:this.personId,valid:Object.prototype.hasOwnProperty.call(PEOPLE,this.personId),known:[...this.store.data.captures,...this.store.data.visits,...this.store.data.allies,...this.store.data.seen].includes(this.personId),title:PEOPLE[this.personId]||null,profile:PERSON_PROFILES[this.personId]||null}:null;return{resourceWaits:this.assetTimings,resources:NativePaint.resourceState,presentation:PresentationAssets.diagnostics,musicReview:this.reviewFixture==='MUSIC:flow'?{seconds:this.musicReviewAge,stage:this.musicReviewStage}:null,person,ui:{skin:this.uiSkin?'full':'legacy',scroll:this.fullMenu.scroll,maxScroll:this.fullMenu.maxScroll,texts:this.fullMenu.textRecords,items:this.fullMenu.itemRecords,contentHeight:this.fullMenu.contentHeight,viewport:{top:this.fullMenu.contentTop,bottom:this.fullMenu.contentBottom},layers:this.menuLayers?.diagnostics,filter:this.fullMenu.filter,reducedMotion:this.fullMenu.reducedMotion},build:BRIDGE_BUILD,verificationScope:this.reviewFixture?'isolated-'+(sys.isNative?'native':'browser')+'-visual-fixture:'+this.reviewFixture:'normal-gameplay',version:TUNING.version,engine:sys.isNative?'Cocos native Sprite/Graphics/Label':'Cocos WebGL Sprite/Graphics/Label',screen:this.screen,chapter:this.chapter,runId:this.runId,revision:this.rev,save:JSON.parse(JSON.stringify(this.store?.data||{})),saveNotice:this.store?.notice,night:this.night?{phase:this.night.phase,paused:this.nightPaused,wave:this.night.wave,kills:this.night.kills,level:this.night.level,elapsed:this.night.elapsed,player:{...this.night.player},weapons:{...this.night.weapons},reward:this.nightReward}:null,battle:this.battle?.snapshot(),ledger:this.battle?.ledger.slice(-100),diagnostics:this.battle?.diagnostics,buttons:this.hits.map(({id,label,x,y,w,h})=>({id,label,x,y,w,h})),viewport:this.platform?.windowMetrics,nativeNodes:this.paint?.activeNodes,frameState:{generation:this.paint?.generation,lastFrameCommitted:this.paint?.lastFrameCommitted,abortedFrames:this.paint?.abortedFrames,submissions:this.paint?.submissions.filter(x=>x.role!=='decoration'),resourceErrors:this.paint?.resourceErrors,renderFault:this.renderFault},createdNodes:this.paint?.createdNodes,invalidRects:[...Array.from(this.paint?.invalidRects||[]),...Array.from(this.menu?.invalidRects||[])],renderErrors:this.renderErrors,foregroundElapsedSeconds:this.elapsed,resultReadyLatencySeconds:this.finishAge,resultError:this.resultError,missingArt:[...Array.from(this.paint?.missing||[]),...Array.from(this.menu?.missing||[])],performance:{sampleCount:this.frameCount,windowSampleCount:this.frames.length,over50ms:this.frameOver50,over100ms:this.frameOver100,p95ms:[...this.frames].sort((a,b)=>a-b)[Math.floor(this.frames.length*.95)]*1000||0,scope:'foreground battle frame intervals; p95 uses latest 600 frames; totals cover current run, native host dependent'},fps:this.frameSeconds?this.frameCount/this.frameSeconds:0,map:{scroll:this.mapScroll,selected:this.mapSelection,expanded:this.mapExpanded,cachedPanels:NativePaint.mapWanted.size,metrics:this.menuMapMetrics()},reward:this.store?.data.pendingRewardPresentation,audio:this.platform?.audioState,error:this.loadingError};}
+ onDestroy(){this.disposed=true;this.assetSerial++;this.assetTarget=null;this.safeLayer?.destroy();this.bridgeDiagnostics.close();input.off(Input.EventType.TOUCH_START,this.down,this);input.off(Input.EventType.TOUCH_MOVE,this.move,this);input.off(Input.EventType.TOUCH_END,this.up,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchCancelled,this);this.paint?.destroy();if(this.menuLayers)this.menuLayers.destroy();else this.menu?.destroy();this.art.destroy();this.platform?.destroy();}
 }

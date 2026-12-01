@@ -28,11 +28,50 @@ export class MenuViewState {
  remember(scroll:number,page:number,focus=''){if(this.key)this.views.set(this.key,{scroll,page,focus});}
 }
 
+export interface CapsuleRect {left:number;top:number;right:number;bottom:number;}
+
+/**
+ * Menu screens render full-width nav bars or top-right controls at `y = top`.
+ * When a WeChat Mini Game capsule is present, clear `capsule.bottom + 8`.
+ */
+export function menuTopInset(safeTop:number,capsule?:CapsuleRect|null):number {
+ const base=Math.max(8,Number.isFinite(safeTop)?safeTop:0);
+ if(!capsule||![capsule.top,capsule.bottom].every(Number.isFinite)||capsule.bottom<=capsule.top)return base;
+ return Math.max(base,Math.ceil(capsule.bottom)+8);
+}
+
+/**
+ * Battle HUD Row 1 sits to the left of the WeChat capsule so top vertical space
+ * is preserved; align its top edge with the capsule when present.
+ */
+export function battleTopInset(safeTop:number,capsule?:CapsuleRect|null):number {
+ const base=Math.max(8,Number.isFinite(safeTop)?safeTop:0);
+ if(!capsule||![capsule.top,capsule.bottom].every(Number.isFinite)||capsule.bottom<=capsule.top)return base;
+ return Math.max(base,Math.floor(capsule.top)-6);
+}
+
+export function battleHeaderLayout(W:number,top:number,capsule?:UIRect|null){
+ const cp=capsule&&capsule.w>0&&capsule.h>0?capsule:null;
+ const y=top+5,chipX=48,gap=6;
+ const controlY=cp?Math.max(y,Math.round(cp.y+(cp.h-30)/2)):y;
+ const capsuleBottom=cp?Math.ceil(cp.y+cp.h)+gap:0;
+ const beside=!!cp&&controlY<capsuleBottom;
+ const besideWidth=cp?cp.x-46-chipX:0;
+ const stack=beside&&besideWidth<142;
+ const rowY=stack?capsuleBottom:controlY;
+ const chipWidth=Math.min(260,beside&&!stack?besideWidth:W-12-chipX);
+ const secondY=Math.max(top+40,rowY+35,capsuleBottom);
+ return{pause:{x:0,y:Math.max(top,stack?capsuleBottom:rowY-9),w:48,h:48},rowY,chipX,chipWidth,secondY,hudBottom:secondY+36};
+}
+
 /** Screen-space slots are computed before drawing either artwork or controls. */
 export function homeLayout(W:number,H:number,top:number,bottom:number,reward=false){
- const extra=reward?58:0, navY=H-bottom-66-extra,actionY=navY-62;
+ const extra=reward?58:0, navY=H-bottom-66-extra;
+ // A short phone with a pending reward needs the second mode in the navigation row.
+ const compactModes=navY-56-62-98<top+84+110+6;
+ const nightY=compactModes?navY:navY-56,actionY=nightY-62;
  const actionTop=actionY-98,header={x:20,y:top+8,w:W-40,h:70};
  const hero={x:8,y:top+68,w:W-16,h:Math.max(110,actionTop-top-76)};
- return{header,hero,actionY,actionTop,navY,rewardY:H-bottom-62,titleWidth:W-112,
+ return{header,hero,actionY,actionTop,compactModes,nightY,navY,rewardY:H-bottom-62,titleWidth:W-112,
   fadeTop:actionTop-74,composition:'continuous-landscape' as const};
 }

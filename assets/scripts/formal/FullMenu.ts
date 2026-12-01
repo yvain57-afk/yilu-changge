@@ -4,31 +4,36 @@ import {HOME_BUTTON_CONFIG} from './HomeButtonConfig';
 import {HOME_EDITOR_CONFIG} from './HomeEditorConfig';
 import {HomeEditorConfig,HomeEditorItem,HomeElementId,HomeElementKind,homeEditorItem} from './HomeEditor';
 import {installHomeEditorPreview} from './HomeEditorPreview';
-import {intersection,clipHit,inset,layoutText,MenuViewState,homeLayout} from './MenuLayout';
+import {intersection,clipHit,inset,layoutText,MenuViewState,homeLayout,battleHeaderLayout} from './MenuLayout';
 import {MenuLayers} from './MenuLayers';
 import {NativePaint} from './NativePaint';
 import {
  drawPanel,drawCompactPanel,drawCompactCard,drawButton,drawTab,drawCard,
  drawBanner,drawDialog,drawRewardSocket,drawState,drawProgress,drawMedal,
- drawNavBar,drawSegmentedBar,drawFilterPill
+ drawNavBar,drawSegmentedBar,drawFilterPill,drawDetailPill,drawEquipmentSlot,drawHomeTitleCrest,drawResultBadge,drawButtonShimmer,drawMenuEmbers,drawStar,UIRect
 } from './UIComponents';
-import {CHAPTERS,PEOPLE,PERSON_PROFILES,WEAPON_DATA,TREASURES,TUNING,Slot,WeaponId,personRole,MILESTONES} from './data';
+import {evaluateStageRating} from './StageRating';
+import {resolveTreasureSkill,resolvePersonSkill,resolveDefaultTactic} from './TacticSkills';
+import {NIGHT_GARRISONS,NIGHT_TREASURE_EFFECTS,CHAPTERS,PEOPLE,PERSON_PROFILES,WEAPON_DATA,TREASURES,TUNING,Slot,WeaponId,personRole,MILESTONES,isFortressChapter} from './data';
 import {resolveWeaponPresentation,drawWeaponPresentation,presentationBounds} from './WeaponPresentation';
 import {rewardLabel,nextMilestoneHint,canSkipPresentation,chapterRewardHint} from './RewardFlow';
 import {BRIDGE_BUILD} from './BridgeBuild';
-import {FormalStore} from './store';
+import {FormalStore,NIGHT_FIRST_CLEAR_XP} from './store';
+import {nightWatchAssist,nightWatchLoadout} from './NightWatch';
+import {NIGHT_FORMATION_NAMES,NIGHT_PAIRS} from './NightWatchProgression';
 import {RUN_GROWTH_COPY,treasureGrowth} from './RunGrowth';
 import {MANIFEST} from './manifest';
 import {Platform} from '../Platform';
 
-export type MenuScreen='loading'|'error'|'home'|'chapters'|'prepare'|'collection'|'battle'|'pause'|'result'|'transition'|'settings'|'person'|'reward'|'render-error'|'item'|'confirm';
+const HOME_TITLE_FONT='"Source Han Serif SC","Songti SC","STSong",serif';
+export type MenuScreen='loading'|'error'|'home'|'chapters'|'prepare'|'collection'|'battle'|'pause'|'result'|'transition'|'settings'|'person'|'reward'|'render-error'|'item'|'confirm'|'nightBrief'|'night';
 export interface MenuHost {
- size:{W:number;H:number;top:number;bottom:number};menu:NativePaint;menuLayers?:MenuLayers;store:FormalStore;platform:Platform;
- screen:MenuScreen;chapter:number;tab:string;page:number;screenAge:number;personId:string;
+ size:{W:number;H:number;top:number;bottom:number;capsule?:UIRect|null};menu:NativePaint;menuLayers?:MenuLayers;store:FormalStore;platform:Platform;
+ screen:MenuScreen;nightGarrisonId?:string|null;chapter:number;tab:string;page:number;screenAge:number;personId:string;
  first:boolean;resultError:string;loadingError:string;runId:string;battle:any;rewardReturn:MenuScreen;
  hits:{id:string;label?:string;x:number;y:number;w:number;h:number;action:()=>void}[];
  pressed:{id:string}|null;resultReceipt:any;
- menuProbe?(stage:string):void;drawHomeArt?(region:{x:number;y:number;w:number;h:number}):void;show(s:MenuScreen):void;drawMenu():void;begin():void;load():Promise<void>;drawMap():void;
+ menuProbe?(stage:string):void;drawHomeArt?(region:{x:number;y:number;w:number;h:number}):void;show(s:MenuScreen):void;drawMenu():void;begin():void;beginNight():void;load():Promise<void>;drawMap():void;
 }
 
 /** Uses post-protection troop losses only; a damage source is not a judgement of player error. */
@@ -76,15 +81,15 @@ export class FullMenu {
  scrollBy(delta:number){const next=Math.max(0,Math.min(this.maxScroll,this.scroll+delta));if(next===this.scroll)return false;this.scroll=next;return true;}
  private measure=(s:string,n:number)=>this.g.menuLayers?this.g.menuLayers.measure(s,n):this.g.menu.measure(s,n);
 
- private label(t:string,x:number,y:number,size=15,color='#F3EEE1',align='left',container?:any){
+ private label(t:string,x:number,y:number,size=15,color='#F3EEE1',align='left',container?:any,family='Arial'){
   const w=this.measure(t,size),bounds={x:align==='center'?x-w/2:align==='right'?x-w:x,y:y-size*.6,w,h:size*1.2};
   this.textRecords.push({text:t,x,y,size,bounds,container,layer:this.inContent?'content':this.activePaint?'overlay':'fixed'});
-  this.g.menuProbe?.('label');this.p.font=`600 ${size}px Arial`;this.p.fillStyle=color;this.p.textAlign=align;this.p.fillText(t,x,y);
+  this.g.menuProbe?.('label');this.p.font=`600 ${size}px ${family}`;this.p.fillStyle=color;this.p.textAlign=align;this.p.fillText(t,x,y,family);
  }
 
- private text(t:string,r:any,size=14,color='#D5DAD7',align='left'){
+ private text(t:string,r:any,size=14,color='#D5DAD7',align='left',family='Arial'){
   const v=layoutText(t,r.w,size,this.measure);
-  v.lines.forEach((line,i)=>this.label(line,align==='center'?r.x+r.w/2:align==='right'?r.x+r.w:r.x,r.y+v.lineHeight/2+i*v.lineHeight,size,color,align,r));
+  v.lines.forEach((line,i)=>this.label(line,align==='center'?r.x+r.w/2:align==='right'?r.x+r.w:r.x,r.y+v.lineHeight/2+i*v.lineHeight,size,color,align,r,family));
   return v.height;
  }
 
@@ -111,18 +116,23 @@ export class FullMenu {
  private header(title:string,sub:string,back?:()=>void,backLabel='返回',showBack=true){
   const {top,W}=this.g.size;
   // Match drawNavBar's title bounds so measuring and drawing wrap on the same line.
-  const sidePad=showBack?62:14;
+  const sidePad=showBack?70:14;
   const titleAvailW=Math.max(80,W-24-sidePad*2);
-  const t=layoutText(title,titleAvailW,21,this.measure);
-  const v=layoutText(sub,W-48,13,this.measure);
+  const serifFactor=title.includes('·')?1.16:1.06;
+  let titleSize=21;
+  for(const sz of [21,19,18,17,16]){if(this.measure(title,sz)*serifFactor<=titleAvailW-4){titleSize=sz;break;}titleSize=sz;}
+  let subSize=13;
+  if(showBack){for(const sz of [13,12,11.5,11]){if(this.measure(sub,sz)<=titleAvailW+6){subSize=sz;break;}subSize=sz;}}
+  const t=layoutText(title,titleAvailW,titleSize,this.measure);
+  const v=layoutText(sub,W-48,subSize,this.measure);
   const h=Math.max(58,t.height+v.height+24);
   const nav=drawNavBar(this.p,{x:12,y:top,w:W-24,h},{
    showBack,
    backLabel:'‹ '+(backLabel==='返回营地'?'营地':backLabel),
    pressedBack:this.g.pressed?.id==='back',
   });
-  this.text(title,{x:nav.titleRect.x,y:nav.content.y+3,w:nav.titleRect.w,h:t.height},21,'#F1D9A0','center');
-  this.text(sub,{x:nav.content.x+6,y:nav.content.y+t.height+6,w:nav.content.w-12,h:v.height},13,'#D5DAD7','center');
+  this.text(title,{x:nav.titleRect.x,y:nav.content.y+3,w:nav.titleRect.w,h:t.height},titleSize,'#F1D9A0','center',HOME_TITLE_FONT);
+  this.text(sub,{x:nav.content.x+6,y:nav.content.y+t.height+6,w:nav.content.w-12,h:v.height},subSize,'#D5DAD7','center');
   if(showBack&&nav.backHit){
    const onBack=back||(()=>this.g.show('home'));
    this.hit('back',backLabel,nav.backHit.x,nav.backHit.y,nav.backHit.w,nav.backHit.h,onBack);
@@ -177,12 +187,15 @@ export class FullMenu {
   this.activePaint=null;this.inContent=false;
  }
 
- private infoBlock(id:string,body:string,size=14){
+ private infoBlock(id:string,body:string,size=14,warning=false){
   const h=layoutText(body,this.W-64,size,this.measure).height+26;
   return{id,h,draw:(y:number)=>{
-   this.p.fillStyle='rgba(15,29,42,.88)';
+   this.p.fillStyle=warning?'rgba(51,30,29,.90)':'rgba(15,29,42,.88)';
    this.p.fillRect(16,y,this.W-32,h);
-   this.p.fillStyle='rgba(186,158,98,0.42)';
+   this.p.strokeStyle=warning?'rgba(244,143,107,.55)':'rgba(196,166,108,.36)';
+   this.p.lineWidth=1;
+   this.p.strokeRect?.(16.5,y+.5,this.W-33,h-1);
+   this.p.fillStyle=warning?'rgba(244,143,107,.68)':'rgba(218,184,116,.58)';
    this.p.fillRect(28,y+2,this.W-56,1);
    this.text(body,{x:30,y:y+13,w:this.W-60,h:h-26},size);
   }};
@@ -221,7 +234,7 @@ export class FullMenu {
    tint:locked?'#8D99A6':undefined,
   });
   if(locked){
-   drawState(this.p,{x:x+w*.18,y:y-h*.38,w:16,h:20},'locked');
+   drawState(this.p,w<=46?{x:x+w/2-9,y:y-h/2,w:12,h:15}:{x:x+w*.18,y:y-h*.38,w:16,h:20},'locked');
   }
  }
 
@@ -266,6 +279,7 @@ export class FullMenu {
    return;
   }
   if(g.screen==='home')this.home();
+  if(g.screen==='nightBrief')this.nightBrief();
   if(g.screen==='chapters'||g.screen==='transition')g.drawMap();
   if(g.screen==='prepare')this.prepare();
   if(g.screen==='collection')this.collection();
@@ -277,7 +291,21 @@ export class FullMenu {
   if(g.screen==='confirm')this.confirmView();
   if(g.screen==='settings')this.settings();
   if(g.screen==='loading'||g.screen==='error')this.loadView();
-  if(g.screen==='battle')this.hit('pause','暂停战斗',4,g.size.top,48,48,()=>g.show('pause'));
+  if(g.screen==='battle'){
+   const {W,top,capsule}=g.size,{pause}=battleHeaderLayout(W,top,capsule);
+   this.hit('pause','暂停战斗',pause.x,pause.y,pause.w,pause.h,()=>g.show('pause'));
+   const sk=g.battle?.skillLayout?.(g.size);
+   if(sk?.burst){
+    this.hit('skill-burst','无双破阵',sk.burst.x,sk.burst.y,sk.burst.w,sk.burst.h,()=>{
+     g.battle?.triggerBurstSkill?.();
+    });
+   }
+   if(sk?.tactic){
+    this.hit('skill-tactic',sk.info?.label||'秘技',sk.tactic.x,sk.tactic.y,sk.tactic.w,sk.tactic.h,()=>{
+     g.battle?.triggerTacticSkill?.();
+    });
+   }
+  }
   this.views.remember(this.scroll,g.page,this.focus);
   if(g.store.notice)this.saveError();
  }
@@ -297,51 +325,123 @@ export class FullMenu {
    const value=homeEditorItem(id,label,kind,r,fontSize,text,variables,activeEditorConfig,W,H);
    this.homeEditorItems.push(value);return value;
   };
-  const text=(id:HomeElementId,label:string,r:{x:number;y:number;w:number;h:number},size:number,template:string,color:string)=>{
-   const i=item(id,label,'text',r,size,template);this.text(i.text,i.rect,i.fontSize,color);
+  const text=(id:HomeElementId,label:string,r:{x:number;y:number;w:number;h:number},size:number,template:string,color:string,family?:string)=>{
+   const i=item(id,label,'text',r,size,template);this.text(i.text,i.rect,i.fontSize,color,'left',family);
   };
   const button=(id:HomeElementId,label:string,r:{x:number;y:number;w:number;h:number},template:string,action:()=>void,tone:'gold'|'navy'='navy',fontSize=15)=>{
    const i=item(id,label,'button',r,fontSize,template);
    this.button(id==='reward'?'recover-reward':id,i.text,i.rect.x,i.rect.y,i.rect.w,action,tone,false,{height:i.rect.h,fontSize:i.fontSize});
   };
-  const safeHeroRect={x:layout.hero.x,y:Math.max(top+72,layout.hero.y),w:layout.hero.w,h:Math.max(110,layout.actionTop-Math.max(top+72,layout.hero.y)-6)};
+  const heroTop=Math.max(top+84,layout.hero.y);
+  const safeHeroRect={x:layout.hero.x,y:heroTop,w:layout.hero.w,h:Math.max(110,layout.actionTop-heroTop-6)};
   const hero=item('hero','首页人物图','image',safeHeroRect);
   g.drawHomeArt?.(hero.rect);
+  drawMenuEmbers(this.p,W,H,g.screenAge,this.reducedMotion);
 
   const fade=(y:number,h:number,stops:number[][])=>{
-   const steps=Math.ceil(h);
-   for(let i=0;i<steps;i++){
-    const t=i/Math.max(1,steps-1);let j=1;while(j<stops.length-1&&t>stops[j][0])j++;
-    const a=stops[j-1],b=stops[j],alpha=a[1]+(b[1]-a[1])*(t-a[0])/(b[0]-a[0]);
-    this.p.fillStyle='rgba(8,23,35,'+alpha+')';
-    this.p.fillRect(0,y+i*h/steps,W,h/steps+.1);
-   }
+   const gradient=this.p.createLinearGradient(0,y,0,y+h);
+   gradient.bands=128;
+   for(const [at,alpha] of stops)gradient.addColorStop(at,`rgba(8,23,35,${alpha})`);
+   this.p.fillStyle=gradient;this.p.fillRect(0,y,W,h);
   };
   fade(0,top+136,[[0,.84],[.58,.42],[1,0]]);
-  text('title','游戏标题',{x:22,y:top+8,w:layout.titleWidth,h:40},32,'一将成军','#F4DDA4');
-  text('progress','进度文字',{x:24,y:top+50,w:W-96,h:22},13,'三国 · 已克 {通关数}/20','#F3E8CF');
-  button('settings','设置按钮',{x:W-78,y:top+10,w:62,h:48},'设置',()=>{this.settingsReturn='home';g.show('settings');},'navy',14);
+  const titleItem=item('title','游戏标题','text',{x:24,y:top+8,w:layout.titleWidth,h:42},32,'一将成军');
+  const progressItem=item('progress','进度文字','text',{x:24,y:top+52,w:W-108,h:22},13,'三国 · 已克 {通关数}/20');
+  drawHomeTitleCrest(this.p,titleItem.rect,progressItem.rect,W-88);
+  this.p.save();this.p.font=`600 ${titleItem.fontSize}px ${HOME_TITLE_FONT}`;this.p.fillStyle='rgba(20,12,6,0.72)';this.p.textAlign='left';
+  this.p.fillText(titleItem.text,titleItem.rect.x+1.5,titleItem.rect.y+(titleItem.fontSize+6)/2+2,HOME_TITLE_FONT);this.p.restore();
+  this.text(titleItem.text,titleItem.rect,titleItem.fontSize,'#F6E2AE','left',HOME_TITLE_FONT);
+  this.text(progressItem.text,progressItem.rect,progressItem.fontSize,'#EDE1C4','left');
+  button('settings','设置按钮',{x:W-82,y:top+14,w:62,h:48},'设置',()=>{this.settingsReturn='home';g.show('settings');},'navy',14);
 
-  fade(layout.fadeTop-36,H-layout.fadeTop+36,[[0,0],[.30,.70],[.65,.92],[1,.98]]);
+  fade(layout.fadeTop,H-layout.fadeTop,[[0,0],[.24,.49],[.48,.77],[.74,.92],[1,.97]]);
   const y=layout.actionTop;
-  this.p.fillStyle='rgba(14,29,43,0.68)';
-  this.p.fillRect(16,y-6,W-32,94);
-  this.p.fillStyle='rgba(212,178,106,0.38)';
-  this.p.fillRect(24,y-6,W-48,1);
+  this.p.fillStyle='rgba(224,188,114,0.34)';this.p.fillRect(24,y-8,W-48,1);
+  this.p.fillStyle='#E8C67A';this.p.fillRect(24,y-8.5,28,2);
 
-  text('chapter','关卡文字',{x:24,y,w:W-48,h:26},18,'{关卡提示}','#F4DDA4');
-  const icon=item('weaponIcon','兵器图标','image',{x:24,y:y+28,w:25,h:30});
-  this.icon(this.weaponIcon(l.startWeaponId),icon.rect.x+icon.rect.w/2,icon.rect.y+icon.rect.h/2,icon.rect.w,icon.rect.h);
-  text('weapon','兵器与等级文字',{x:56,y:y+32,w:W-80,h:22},14,'出征 {兵器} · 永久 Lv.{等级}','#D5DAD7');
-  text('growth','成长提示',{x:24,y:y+62,w:W-48,h:22},12,'{成长提示}','#C9D3D5');
+  text('chapter','关卡文字',{x:24,y,w:W-48,h:26},18,'{关卡提示}','#F4DDA4',HOME_TITLE_FONT);
+  const icon=item('weaponIcon','兵器图标','image',{x:24,y:y+28,w:28,h:30});
+  drawEquipmentSlot(this.p,{x:icon.rect.x-2,y:icon.rect.y-1,w:icon.rect.w+4,h:icon.rect.h+2},'selected');
+  this.icon(this.weaponIcon(l.startWeaponId),icon.rect.x+icon.rect.w/2,icon.rect.y+icon.rect.h/2,icon.rect.w-4,icon.rect.h-4);
+  text('weapon','兵器与等级文字',{x:60,y:y+32,w:W-84,h:22},14,'出征 {兵器} · 永久 Lv.{等级}','#D5DAD7');
+  text('growth','成长提示',{x:24,y:y+64,w:W-48,h:22},12,'{成长提示}','#C9D3D5');
 
   const cleanButtonConfig:HomeButtonConfig=this.homeButtonOverride||{offsetX:0,offsetY:0,widthPercent:100,height:54,fontSize:17};
   const start=homeButtonLayout(W,H,top,bottom,pending,cleanButtonConfig);
   button('start','主出征按钮',start,'{出征文案}',()=>{g.chapter=Math.min(19,n);g.tab='weapons';g.page=0;g.show('prepare');},'gold',start.fontSize);
-  button('chapters','山河地图按钮',{x:16,y:layout.navY,w:(W-44)/2,h:50},'山河地图',()=>g.show('chapters'),'navy',15);
-  button('collection','军中图鉴按钮',{x:28+(W-44)/2,y:layout.navY,w:(W-44)/2,h:50},'军中图鉴',()=>{g.tab='people';g.page=0;g.show('collection');},'navy',15);
+  if(!this.reducedMotion){
+   const cycle=g.screenAge%3.2;
+   if(cycle<0.65)drawButtonShimmer(this.p,start,cycle/0.65);
+  }
+  if(!layout.compactModes)this.button('night-watch','孤城夜守 · 割草守城',16,layout.nightY,W-32,()=>{g.nightGarrisonId=null;g.show('nightBrief');},'navy',false,{height:48,fontSize:16});
+  const canShare=g.platform.canShareGame,navGap=canShare?8:12;
+  const first=layout.compactModes?1:0,navColumns=(canShare?3:2)+first,navWidth=(W-32-navGap*(navColumns-1))/navColumns;
+  const navFont=navWidth<80?12:15;
+  const navRect=(column:number)=>({x:16+column*(navWidth+navGap),y:layout.navY,w:navWidth,h:50});
+  if(layout.compactModes){
+   const r=navRect(0),cx=r.x+r.w/2;
+   drawButton(this.p,r,'',{tone:'navy',state:g.pressed?.id==='night-watch'?'pressed':'normal'});
+   this.label('孤城夜守',cx,r.y+17,navFont,'#f3eee1','center',r);
+   this.label('割草守城',cx,r.y+34,11,'#d5be89','center',r);
+   this.hit('night-watch','孤城夜守 · 割草守城',r.x,r.y,r.w,r.h,()=>{g.nightGarrisonId=null;g.show('nightBrief');});
+  }
+  button('chapters','山河地图按钮',navRect(first),'山河地图',()=>g.show('chapters'),'navy',navFont);
+  button('collection','军中图鉴按钮',navRect(first+1),'军中图鉴',()=>{g.tab='people';g.page=0;g.show('collection');},'navy',navFont);
+  if(canShare){
+   const share=navRect(first+2);
+   this.button('share','分享游戏',share.x,share.y,share.w,()=>g.platform.shareGame(),'navy',false,{height:share.h,fontSize:navFont});
+  }
   if(pending)button('reward','待领奖按钮',{x:16,y:layout.rewardY,w:W-32,h:50},'继续查看已存奖励',()=>{g.rewardReturn='home';g.show('reward');},'navy',15);
   installHomeEditorPreview(this,g);
+ }
+
+ private nightBrief(){
+  const g=this.g,loadout=g.store.loadout(),id=loadout.startWeaponId as WeaponId;
+  const city=g.store.unlockedNightGarrisons.find(c=>c.id===g.nightGarrisonId);
+  this.header(city?.title||'孤城夜守','兵阵合璧 · 名将守城',()=>g.show('home'),'返回营地');
+  const best=g.store.nightBestKills;
+  const assist=nightWatchAssist(loadout.companions[0]);
+  const levelFor=(key:string)=>({weaponLevel:loadout.weaponLevels[key]||1});
+  const blocks=[
+   {id:'night-mission',h:132,draw:(y:number)=>{
+    const r=this.surface(y,132,true),left=94;
+    this.hero(r.x,r.y,left-8,r.h);
+    const x=r.x+left,w=r.w-left;
+    this.text(city?city.city+' · 守住城关':'营地演武 · 守住孤城',{x,y:y+19,w,h:28},21,'#f6d79b','left',HOME_TITLE_FONT);
+    this.text('九十秒，夺先锋兵匣。\n三分钟后，迎战破城校尉。',{x,y:y+55,w,h:61},14,'#e1e5d9');
+   }},
+   this.infoBlock('night-controls','单指拖动走位，神兵自动出手。敌军从校场四面列队而来，绕开合围，折回收取将魂。'),
+   {id:'night-arsenal',h:108,draw:(y:number)=>{
+    const r=this.surface(y,108),arms=[['guandao','刀波','slash'],['duanji','旋刃','ward'],['liannu','追魂弩','bolt'],['huaji','天火阵','fan']] as const;
+    arms.forEach(([weapon,name,arm],i)=>{
+     const cx=r.x+(i+.5)*r.w/arms.length;
+     drawEquipmentSlot(this.p,{x:cx-19,y:y+12,w:38,h:38});
+     this.icon(this.weaponIcon(weapon),cx,y+31,30);
+     this.label(name,cx,y+65,13,'#f0dfb7','center');
+     this.label(NIGHT_FORMATION_NAMES[NIGHT_PAIRS[arm]],cx,y+85,11,'#bddace','center');
+    });
+   }},
+   this.infoBlock('night-loadout',nightWatchLoadout(id,levelFor(id))+'\n'+(assist?assist+' · 中途破围救出后参战':'开局孤身守城，循烽火救出援将，最多两位并肩作战。')),
+   this.infoBlock('night-build','神兵三星，配对古阵至少一星，就有机会选到四阶合璧超武。古阵本身也可升到四星；此后继续精炼 ★4+N，选中当场爆发。'),
+  ];
+  if(loadout.weapons.length>1)blocks.push({id:'night-gear',h:50,draw:(y:number)=>{
+   this.button('night-gear','更换营中兵器',24,y,this.W-48,()=>{
+    this.confirm('更换营中兵器','征程和夜守共用这次选择。',loadout.weapons.map(key=>({
+     id:'night-equip-'+key,label:WEAPON_DATA[key as WeaponId].label+' · Lv.'+levelFor(key).weaponLevel,
+     action:()=>{g.store.selectWeapon(key);g.show('nightBrief');}
+    })),'nightBrief');
+   },'navy',false,{height:50,fontSize:14});
+  }});
+  blocks.push(this.infoBlock('night-treasures','当前生效宝物\n'+(Object.values(loadout.treasures).filter((key):key is string=>!!key).map(key=>TREASURES[key].name+' · '+NIGHT_TREASURE_EFFECTS[key]).join('\n')||'尚未佩戴宝物')));
+  blocks.push(this.infoBlock('night-link','每通两关行军，解锁一座驻城。首胜得虎符：军功 +35，行军开局永久 +2 精兵。驻守不阻挡主线，营地演武随时可玩。'));
+  for(const c of g.store.unlockedNightGarrisons)blocks.push({id:'night-city-'+c.id,h:58,draw:(y:number)=>{
+   const won=g.store.data.nightGarrisons.includes(c.id);
+   this.button('night-city-'+c.id,(c.id===city?.id?'当前驻守 · ':won?'虎符已得 · ':'敌军夜袭 · ')+c.city,24,y,this.W-48,()=>{g.nightGarrisonId=c.id;g.show('nightBrief');},won?'navy':'gold',false,{height:50,fontSize:14});
+  }});
+  if(city)blocks.push({id:'night-practice',h:58,draw:(y:number)=>this.button('night-practice','返回营地自由演武',24,y,this.W-48,()=>{g.nightGarrisonId=null;g.show('nightBrief');},'navy',false,{height:50,fontSize:14})});
+  blocks.push(this.infoBlock('night-record',(city?(g.store.data.nightGarrisons.includes(city.id)?city.city+'虎符已领取':city.city+'首胜：军功 +35 · 行军开局永久 +2'):(g.store.nightCleared?'演武首胜军功已领取':'首次演武获胜可得 '+NIGHT_FIRST_CLEAR_XP+' 军功，可回营升级兵器'))+(best?'\n校场最高击退 '+best+' 人':'')));
+  this.list(blocks);
+  this.footer({id:'night-depart',label:city?'驻守'+city.city:'入城迎敌',action:()=>g.beginNight()},()=>g.show('home'));
  }
 
  private tabs(ids:string[],names:string[],y=this.headBottom){
@@ -358,16 +458,20 @@ export class FullMenu {
 
  private prepare(){
   const g=this.g,l=g.store.loadout(),W=this.W,c=CHAPTERS[g.chapter];
-  this.header('第'+(g.chapter+1)+'关 · '+c.place,'敌将 '+PEOPLE[c.boss]+' · '+(c.keyMechanic||'数值门与敌阵推进'),()=>g.show('home'));
+  this.header('第'+(g.chapter+1)+'关 · '+c.place,(isFortressChapter(g.chapter)?'【雄关强敌】 ':'')+'敌将 '+PEOPLE[c.boss]+' · '+(c.keyMechanic||'数值门与敌阵推进'),()=>g.show('home'));
   const y=this.headBottom;
-  const box=drawCompactPanel(this.p,{x:16,y,w:W-32,h:104},'normal'),r=inset(box.content,6);
+  const box=drawCompactPanel(this.p,{x:16,y,w:W-32,h:130},'normal'),r=inset(box.content,6);
   const selected=l.startWeaponId as WeaponId,lv=g.store.data.weaponLevels[selected]||1;
   const owner=WEAPON_DATA[selected].owner;
+  const curTactic=l.support?resolvePersonSkill(l.support,'support'):(['dian','qi','ma'] as Slot[]).map(s=>l.treasures[s]?resolveTreasureSkill(l.treasures[s]!):null).find(Boolean)||(l.companions[0]?resolvePersonSkill(l.companions[0],'companion'):resolveDefaultTactic());
   const resonanceLine=owner?(l.companions.includes(owner)||l.support===owner?'已共鸣：'+PEOPLE[owner]+' · 主将伤害 +25%':l.allies.includes(owner)?'盟约：'+PEOPLE[owner]+' · 主将伤害 +50%':'配合'+PEOPLE[owner]+'可激活共鸣'):'长枪可配合任何随军，宝物被动照常生效';
-  this.hero(r.x,r.y,44,40);
-  this.text(WEAPON_DATA[selected].label,{x:r.x+54,y:r.y,w:r.w-132,h:20},15,'#F1D9A0');
-  this.text('永久 Lv.'+lv+' · 本局Ⅰ阶',{x:r.x+54,y:r.y+21,w:r.w-132,h:18},12,'#C7D1D6');
-  this.button('view-lineup','编组',W-98,y+10,64,()=>{
+  drawEquipmentSlot(this.p,{x:r.x,y:r.y,w:50,h:50},'selected');
+  this.hero(r.x+3,r.y+3,44,44);
+  const lineupBtnW=64,lineupBtnX=r.x+r.w-lineupBtnW;
+  const infoW=Math.max(80,lineupBtnX-(r.x+60)-8);
+  this.text(WEAPON_DATA[selected].label,{x:r.x+60,y:r.y+4,w:infoW,h:20},15,'#F1D9A0');
+  this.text('永久 Lv.'+lv+' · 战技「'+(curTactic?.label||'齐射')+'」',{x:r.x+60,y:r.y+26,w:infoW,h:18},12,'#C7D1D6');
+  this.button('view-lineup','编组',lineupBtnX,r.y+1,lineupBtnW,()=>{
    this.confirm('当前编组','主将 '+WEAPON_DATA[selected].label+'\n随军 '+(l.companions.map(id=>PEOPLE[id]).join('、')||'未编入')+' · 支援 '+(PEOPLE[l.support||'']||'未编入')+'\n'+resonanceLine,[
     {id:'lineup-weapon',label:'查看当前兵器',action:()=>this.detail('weapon',selected,'prepare')},
     {id:'lineup-tactic',label:'兵法 · '+(l.tactic==='zhenjun'?'震军':'贯阵')+' · 切换',action:()=>{
@@ -380,28 +484,35 @@ export class FullMenu {
     }}
    ],'prepare');
   },'navy',false,{height:48,fontSize:14});
-  this.text('随军 '+(l.companions.map(id=>PEOPLE[id]).join('、')||'未编入')+' · 支援 '+(PEOPLE[l.support||'']||'未编入'),{x:r.x,y:r.y+42,w:r.w,h:18},12);
+  this.p.fillStyle='rgba(196,166,108,0.28)';this.p.fillRect(r.x,r.y+56,r.w,1);
+  this.text('随军 '+(l.companions.map(id=>PEOPLE[id]).join('、')||'未编入')+' · 支援 '+(PEOPLE[l.support||'']||'未编入'),{x:r.x,y:r.y+61,w:r.w,h:18},12);
   const slots=(['dian','qi','ma'] as Slot[]).map(slot=>({dian:'典',qi:'器',ma:'骑'}[slot])+' '+(l.treasures[slot]?TREASURES[l.treasures[slot]!].name:g.store.slotOpen(slot)?'空':'锁'));
-  this.text(slots.join(' · '),{x:r.x,y:r.y+62,w:r.w,h:18},12,'#BAC6CE');
+  this.text(slots.join(' · '),{x:r.x,y:r.y+81,w:r.w,h:18},12,'#BAC6CE');
 
-  this.tabs(['companions','support','treasures','weapons'],['随军','支援','宝物','兵器'],y+110);
+  this.tabs(['companions','support','treasures','weapons'],['随军','支援','宝物','兵器'],y+136);
   const weapon=g.tab==='weapons',treasure=g.tab==='treasures',owned=(id:string)=>weapon?g.store.data.weapons.includes(id):treasure?g.store.data.treasures.includes(id):true;
   let rows=weapon?Object.keys(WEAPON_DATA):treasure?Object.keys(TREASURES):g.tab==='support'?g.store.data.visits:g.store.data.captures;
   const isSelected=(id:string)=>weapon?l.startWeaponId===id:treasure?l.treasures[TREASURES[id].slot]===id:g.tab==='support'?l.support===id:l.companions.includes(id);
   rows=rows.map((id,i)=>({id,i,priority:isSelected(id)?0:owned(id)?1:2})).sort((a,b)=>a.priority-b.priority||a.i-b.i).map(v=>v.id);
 
+  const weaponRole:Record<string,string>={spear:'直刺穿透',guandao:'宽弧横扫',shemao:'高频连刺',huaji:'重击破甲',guding:'斩将强攻',shuangji:'双戟爆发',yitian:'清阵剑气',qinggang:'疾速破阵',shuanggu:'双剑连斩',liannu:'密集连射',duanji:'二连突刺',tiesuodao:'超宽横扫',goulianqiang:'贯阵破甲',dundao:'减伤护阵',yanlinggong:'远距狙杀',jiguannu:'三连爆矢'};
   const blocks=rows.map(id=>{
    const name=weapon?WEAPON_DATA[id as WeaponId].label:treasure?TREASURES[id].name:PEOPLE[id];
-   const desc=weapon?(owned(id)?'永久 Lv.'+(g.store.data.weaponLevels[id]||1)+' · 本局Ⅰ阶':'第'+(CHAPTERS.findIndex(ch=>ch.weapon===id)+1)+'关首通获得'):treasure?({dian:'典籍',qi:'器物',ma:'坐骑'}[TREASURES[id].slot])+' · '+(owned(id)?'已收藏':'未获得')+' · '+treasureGrowth(id).summary.split('：')[0]:personRole(id);
-   const titleH=layoutText(name,W-190,15,this.measure).height,descH=layoutText(desc,W-190,12,this.measure).height,h=Math.max(78,titleH+descH+30);
+   const desc=weapon?(owned(id)?(weaponRole[id]||'主将兵器')+' · Lv.'+(g.store.data.weaponLevels[id]||1):'第'+(CHAPTERS.findIndex(ch=>ch.weapon===id)+1)+'关首通获得'):treasure?({dian:'典籍',qi:'器物',ma:'坐骑'}[TREASURES[id].slot])+' · '+(owned(id)?'战技「'+(resolveTreasureSkill(id)?.label||'秘技')+'」':'未获得')+' · '+treasureGrowth(id).summary.split('：')[0]:personRole(id)+(resolvePersonSkill(id,g.tab==='support'?'support':'companion')?' · 战技「'+resolvePersonSkill(id,g.tab==='support'?'support':'companion')!.label+'」':'');
+   const estTextW=Math.max(100,W-206);
+   const titleH=layoutText(name,estTextW,15,this.measure).height,descH=layoutText(desc,estTextW,12,this.measure).height,h=Math.max(82,titleH+descH+34);
    return{id,h,draw:(ry:number)=>{
     const isOwned=owned(id),sel=isSelected(id),rc=this.surface(ry,h,sel,!isOwned);
-    if(weapon)this.icon(this.weaponIcon(id),rc.x+21,ry+h/2,40,46,!isOwned);
-    else if(treasure)this.icon(TREASURES[id].icon,rc.x+21,ry+h/2,40,46,!isOwned);
-    else this.figure(id,rc.x+21,rc.y+rc.h,42,rc.h,false);
-    this.text((sel?'✓ ':'')+name,{x:82,y:rc.y,w:W-180,h:titleH},15,isOwned?'#F1D9A0':'#9CA8B2');
-    this.text(desc,{x:82,y:rc.y+titleH+2,w:W-180,h:descH},12,isOwned?'#D5DAD7':'#8E9AA4');
-    this.hit((weapon?'select-':treasure?'treasure-':g.tab==='support'?'support-':'comp-')+id,name,16,ry,W-104,h,()=>{
+    const slotRect={x:rc.x+2,y:ry+Math.round((h-48)/2),w:48,h:48};
+    drawEquipmentSlot(this.p,slotRect,!isOwned?'locked':sel?'selected':'normal');
+    if(weapon)this.icon(this.weaponIcon(id),slotRect.x+24,slotRect.y+24,38,40,!isOwned);
+    else if(treasure)this.icon(TREASURES[id].icon,slotRect.x+24,slotRect.y+24,38,40,!isOwned);
+    else this.figure(id,slotRect.x+24,slotRect.y+45,40,42,false);
+    const detailW=56,detailX=rc.x+rc.w-detailW-2,textX=slotRect.x+slotRect.w+12,textW=Math.max(88,detailX-textX-10);
+    const textBlockH=titleH+descH+4,textTop=ry+Math.round((h-textBlockH)/2);
+    this.text((sel?'✓ ':'')+name,{x:textX,y:textTop,w:textW,h:titleH},15,isOwned?'#F1D9A0':'#9CA8B2');
+    this.text(desc,{x:textX,y:textTop+titleH+4,w:textW,h:descH},12,isOwned?'#D5DAD7':'#8E9AA4');
+    this.hit((weapon?'select-':treasure?'treasure-':g.tab==='support'?'support-':'comp-')+id,name,16,ry,Math.max(120,detailX-22),h,()=>{
      if(!isOwned){this.detail(weapon?'weapon':'treasure',id,'prepare');return;}
      if(weapon){g.store.selectWeapon(id);this.scroll=0;}
      else if(treasure){
@@ -415,10 +526,14 @@ export class FullMenu {
      }else this.equipPerson(id);
      g.drawMenu();
     });
-    this.button('detail-'+id,'详情',W-84,ry+(h-48)/2,68,()=>{
+    const detailId='detail-'+id,detailY=ry+(h-48)/2;
+    const face={x:detailX,y:ry+Math.round((h-28)/2),w:detailW,h:28};
+    drawDetailPill(this.p,face,g.pressed?.id===detailId);
+    this.label('详情',face.x+face.w/2,face.y+face.h/2,13,'#DDC892','center',face);
+    this.hit(detailId,'详情',detailX-6,detailY,detailW+10,48,()=>{
      if(weapon||treasure)this.detail(weapon?'weapon':'treasure',id,'prepare');
      else{g.personId=id;this.detailReturn='prepare';g.show('person');}
-    },'navy',false,{height:48,fontSize:14});
+    });
    }};
   });
   if(!rows.length)blocks.push(this.infoBlock('empty',g.tab==='support'?'第二关寻访后开放支援。主将已整装，可直接出征。':'通关后可邀请同袍。主将已整装，可直接出征。'));
@@ -494,17 +609,19 @@ export class FullMenu {
    const unlocked=person?(rel!=='未遇'):(weapon?d.weapons:d.treasures).includes(id);
    const isFocused=this.focus===(person?'person-':'item-')+id;
    const r=inset(drawCompactCard(this.p,{x,y,w:cw,h:rowH},!unlocked?'locked':isFocused?'selected':'normal').content,8);
+   const stage={x:r.x+2,y:r.y,w:r.w-4,h:62};
+   drawEquipmentSlot(this.p,stage,!unlocked?'locked':isFocused?'selected':'normal');
    if(person){
-    this.figure(id,x+cw/2,r.y+64,r.w,64,!unlocked);
+    this.figure(id,x+cw/2,stage.y+stage.h-2,stage.w-8,stage.h-4,!unlocked);
    }else{
-    this.icon(weapon?this.weaponIcon(id):TREASURES[id].icon,x+cw/2,r.y+30,58,56,!unlocked);
+    this.icon(weapon?this.weaponIcon(id):TREASURES[id].icon,x+cw/2,stage.y+stage.h/2,50,48,!unlocked);
    }
    const itemTitle=person?(unlocked?PEOPLE[id]:'未遇之人'):weapon?WEAPON_DATA[id as WeaponId].label:TREASURES[id].name;
    this.text(itemTitle,{x:r.x,y:r.y+66,w:r.w,h:20},14,unlocked?'#F1D9A0':'#9AA6B0','center');
    const badge=person
     ?(({收:'收服 · 可随军',访:'寻访 · 可支援',盟:'盟约 · 常驻',遇:'已遇 · 待结缘',未遇:'尚未相逢'} as Record<string,string>)[rel]||'')
     :(unlocked?(weapon?'永久 Lv.'+(d.weaponLevels[id]||1):'已收藏'):'未获得');
-   this.text(badge,{x:r.x,y:r.y+84,w:r.w,h:18},12,unlocked?'#BAC8D0':'#7F8C96','center');
+   this.text(badge,{x:r.x,y:r.y+85,w:r.w,h:18},12,unlocked?'#BAC8D0':'#7F8C96','center');
    this.hit((person?'person-':'item-')+id,'查看详情',x,y,cw,rowH,()=>{
     this.detailReturn='collection';
     if(person){g.personId=id;g.show('person');}
@@ -513,8 +630,10 @@ export class FullMenu {
   });
   this.activePaint=null;this.inContent=false;
   const py=this.g.size.H-this.g.size.bottom-56;
-  this.button('prev-page','上一页',16,py,96,()=>{g.page=(g.page+pages-1)%pages;g.drawMenu();},'navy',pages<=1,{height:48,fontSize:14});
-  this.button('next-page','下一页',this.W-112,py,96,()=>{g.page=(g.page+1)%pages;g.drawMenu();},'navy',pages<=1,{height:48,fontSize:14});
+  this.p.fillStyle='rgba(12,24,36,0.92)';this.p.fillRect(0,py-6,this.W,this.g.size.H-py+6);
+  this.p.fillStyle='rgba(196,166,108,0.25)';this.p.fillRect(16,py-6,this.W-32,1);
+  this.button('prev-page','上一页',20,py,88,()=>{g.page=(g.page+pages-1)%pages;g.drawMenu();},'navy',pages<=1,{height:48,fontSize:14});
+  this.button('next-page','下一页',this.W-108,py,88,()=>{g.page=(g.page+1)%pages;g.drawMenu();},'navy',pages<=1,{height:48,fontSize:14});
   this.label(`第 ${g.page+1}/${pages} 页 · 共 ${ids.length} 项`,this.W/2,py+24,12,'#F1D9A0','center');
   this.footer(undefined,()=>g.show('home'));
  }
@@ -542,14 +661,15 @@ export class FullMenu {
    if(info&&info[3])lines.push(info[2]+'：'+info[3]);
   }
   if(rel==='盟')lines.push('盟约常驻加成，无需占用随军或支援槽位。');
+  if(known&&(rel==='收'||rel==='访')){const psk=resolvePersonSkill(id,rel==='访'?'support':'companion');if(psk)lines.push(psk.summary);}
   if(known)lines.push(RUN_GROWTH_COPY.general+'\n'+RUN_GROWTH_COPY.persistence);
 
   const canEquip=rel==='收'||rel==='访';
-  const portraitH=known&&info?.[3]&&info[3].length>28?164:188;
+  const portraitH=Math.round(Math.max(164,Math.min(248,this.W*.64,(this.bottom-this.headBottom)*.58)));
   const blocks=[
    {id:'portrait',h:portraitH,draw:(y:number)=>{
     const r=inset(drawCompactPanel(this.p,{x:16,y,w:this.W-32,h:portraitH},'raised').content,8);
-    this.figure(id,this.W/2,r.y+r.h,this.W*.58,r.h,!known);
+    this.figure(id,this.W/2,r.y+r.h,this.W*.69,r.h,!known);
    }},
    this.infoBlock('biography',lines.join('\n\n'))
   ];
@@ -604,6 +724,7 @@ private item(){
    ].join('\n')
    :[
     '佩戴效果：'+t.effect,
+    resolveTreasureSkill(id)?.summary||'',
     '本局被动：'+treasureGrowth(id).summary+'。不同被动可同时生效。',
     RUN_GROWTH_COPY.treasure,
     '所属槽位：'+({dian:'典籍槽（第1关首通开启）',qi:'器物槽（第2关首通开启）',ma:'坐骑槽（第3关首通开启）'}[slot]),
@@ -732,18 +853,65 @@ private item(){
   this.header(won?'胜利 · '+c.place:'失败','第'+(g.chapter+1)+'关 · '+c.place+' · 已通关 '+g.store.completed+'/20',()=>g.show('home'),'返回营地');
   const blocks:{id:string;h:number;draw:(y:number)=>void}[]=[];
   if(won){
-   blocks.push({id:'victory-focus',h:126,draw:(y:number)=>{
+   const rating=receipt?.rating||evaluateStageRating({won:true,troops:st?.troops||0,peakTroops:st?.peakTroops||st?.troops||0,hitTaken:st?.stats?.hitTaken||0,bursts:st?.momentum?.bursts||0,skillsUsed:st?.skillsUsed||0});
+   blocks.push({id:'victory-focus',h:172,draw:(y:number)=>{
     const banner=drawBanner(this.p,{x:16,y,w:this.W-32,h:58},'victory');
-    this.text(c.place+' · 胜利',{...banner.content,y:banner.content.y+2,h:24},18,'#F1D9A0','center');
-    this.p.frame('c20_site_city',this.W/2,y+121,64);
-    this.p.frame('c20_flag_done',this.W/2+42,y+105,42);
+    this.text(c.place+' · 胜利',{...banner.content,y:banner.content.y+2,h:24},18,'#F1D9A0','center',HOME_TITLE_FONT);
+    const pulse=this.reducedMotion?1:(0.88+0.12*Math.sin(g.screenAge*4));
+    const p=this.p as any;
+    if(p.beginPath&&p.ellipse&&p.fill){
+     p.save();
+     p.fillStyle=`rgba(244,210,130,${0.08*pulse})`;
+     p.beginPath();p.ellipse(this.W/2,y+92,58,18,0,0,Math.PI*2);p.fill();
+     p.fillStyle=`rgba(250,224,154,${0.12*pulse})`;
+     p.beginPath();p.ellipse(this.W/2,y+92,40,12,0,0,Math.PI*2);p.fill();
+     p.fillStyle=`rgba(255,240,190,${0.16*pulse})`;
+     p.beginPath();p.ellipse(this.W/2,y+92,24,7,0,0,Math.PI*2);p.fill();
+     p.restore();
+    }
+    this.p.frame('c20_site_city',this.W/2,y+104,52);
+    this.p.frame('c20_flag_done',this.W/2+38,y+92,36);
+    // 皇冠弧形 1–3 星评价（独立金边暗墨托条，与城池图标分离不重叠）
+    p.save();
+    p.fillStyle='rgba(12,24,38,0.82)';
+    p.fillRect(this.W/2-74,y+128,148,36);
+    p.strokeStyle='rgba(230,196,120,0.45)';
+    p.lineWidth=1;
+    p.strokeRect?.(this.W/2-73.5,y+128.5,147,35);
+    p.restore();
+    for(let i=0;i<3;i++){
+     const filled=i<rating.stars;
+     const sx=this.W/2+(i-1)*44;
+     const sy=i===1?y+142:y+147;
+     const ageDiff=g.screenAge-i*0.18;
+     const pop=(filled&&!this.reducedMotion&&ageDiff>0&&ageDiff<0.24)?1+0.28*Math.sin(Math.PI*ageDiff/0.24):1;
+     drawStar(this.p,sx,sy,(i===1?17.5:14.5)*pop,filled);
+    }
    }});
+   blocks.push(this.infoBlock('star-criteria',rating.criteria.map((cr:any)=>(cr.met?'✓ ':'○ ')+cr.label).join('\n'),12));
   }
-  blocks.push(this.infoBlock('battle-result','剩余兵力 '+Math.round(st?.troops||0)+' · 本局军功 +'+xp+'\n累计军功 '+g.store.data.xp+(g.store.notice?' · 保存未完成':' · 已保存'),15));
-  if(st?.momentum){
-   const m=st.momentum,boxes=Object.values(st.stats?.crates||{}).reduce((n:number,v:any)=>n+Number(v||0),0);
-   blocks.push(this.infoBlock('battle-feats','本局战果 · 击破 '+m.kills+' · 最高连破 '+m.bestCombo+'\n破阵爆发 '+m.bursts+' 次 · 宝箱 '+boxes+' 个',14));
-  }
+  const m=st?.momentum,boxes=Object.values(st?.stats?.crates||{}).reduce((n:number,v:any)=>n+Number(v||0),0);
+  const metrics=[
+   ['剩余兵力',Math.round(st?.troops||0)],['本局军功','+'+xp],['击破',m?.kills??'—'],
+   ['最高连破',m?.bestCombo??'—'],['破阵爆发',m?.bursts??'—'],['宝箱',st?.stats?boxes:'—']
+  ];
+  blocks.push({id:'battle-result',h:114,draw:(y:number)=>{
+   const gap=6,w=(this.W-32-gap*2)/3;
+   metrics.forEach(([name,value],i)=>{
+    const r={x:16+i%3*(w+gap),y:y+Math.floor(i/3)*60,w,h:54},str=String(value);
+    const size=this.measure(str,22)<=w-12?22:20;
+    drawResultBadge(this.p,r);
+    if(!this.reducedMotion&&g.screenAge>0&&g.screenAge<0.9){
+     const local=Math.max(0,Math.min(1,(g.screenAge-i*0.06)/0.28));
+     if(local>0&&local<1)drawButtonShimmer(this.p,r,local,0.10);
+    }
+    this.label(str,r.x+w/2,r.y+19,size,'#F4DDA4','center',r);
+    this.label(String(name),r.x+w/2,r.y+40,11,'#9EB0BC','center',r);
+   });
+  }});
+  if(!won)blocks.push(this.infoBlock('losses',resultLossSummary(g.battle?.snapshot().damageSources),14,true));
+  const saved='累计军功 '+g.store.data.xp+(g.store.notice?' · 保存未完成':' · 已保存');
+  blocks.push({id:'save-status',h:22,draw:(y:number)=>this.label(saved,this.W/2,y+11,12,'#AEBFC9','center')});
   if(won){
    const weapon=g.store.loadout().startWeaponId as WeaponId,lv=g.store.data.weaponLevels[weapon]||1,cost=TUNING.upgradeCost(lv);
    if(lv<TUNING.weaponMaxLevel){
@@ -755,7 +923,6 @@ private item(){
    blocks.push(this.infoBlock('new-collection',g.first?items.map(i=>rewardLabel(i)).join(' · ')||'首通进度已记录':'重游战果已记录 · 首通收藏不重复授予'));
    blocks.push(this.infoBlock('next-target',g.chapter===19?'二十关贯通 · 可回山河重游':'下一出征 · 第'+(next+1)+'关 '+CHAPTERS[next].place+'\n'+chapterRewardHint(next)+'\n'+nextMilestoneHint(g.store.completed),13));
   }else{
-   blocks.push(this.infoBlock('losses',resultLossSummary(g.battle?.snapshot().damageSources)));
    blocks.push(this.infoBlock('retry-context','已通关进度、军功和收藏都会保留。\n直接重试会使用当前编组，也可以先调整再出征。',13));
   }
   blocks.push({id:'adjust',h:50,draw:(y:number)=>this.button('view-reward',won?'整备查看':'调整编组',16,y,this.W-32,()=>{g.tab='companions';g.show('prepare');},'navy',false,{height:50,fontSize:14})});
@@ -793,7 +960,7 @@ private item(){
   const blocks=[this.infoBlock('confirm-context',body)];
   if(this.confirmTitle==='当前编组')blocks.unshift({id:'lineup',h:180,draw:(y:number)=>this.hero(30,y+12,this.W-60,154)});
   for(const a of this.confirmActions){
-   blocks.push({id:a.id,h:52,draw:(y:number)=>this.button(a.id,a.label,24,y,this.W-48,a.action,this.confirmTitle==='当前编组'?'navy':'warning')});
+   blocks.push({id:a.id,h:52,draw:(y:number)=>this.button(a.id,a.label,24,y,this.W-48,a.action,this.confirmTitle==='当前编组'||this.confirmTitle==='更换营中兵器'?'navy':'warning')});
   }
   this.list(blocks,this.headBottom,false);
   this.footer(undefined,()=>g.show(this.confirmReturn));

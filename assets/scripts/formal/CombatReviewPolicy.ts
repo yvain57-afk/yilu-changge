@@ -16,5 +16,7 @@ export function combatReviewTarget(s:any,policy:'stationary'|'positive'|'normal'
  if(gate)return gate.x;
  const crate=known.filter((e:any)=>e.type==='crate'&&!e.open&&e.z<22&&(e.kind!=='weapon'||e.gives===s.weapon)).sort((a:any,b:any)=>a.z-b.z)[0];if(crate)return crate.x;
  const target=known.filter((e:any)=>e.type==='enemy'&&e.visibleAt&&e.z>0).sort((a:any,b:any)=>(a.z<8?-30:0)+(['archer','mechanism','banner'].includes(a.enemyKind)?-15:0)+a.z-((b.z<8?-30:0)+(['archer','mechanism','banner'].includes(b.enemyKind)?-15:0)+b.z))[0];
- return target?target.x:0;
+ const [lo,hi]=s.movementBounds||[-.68,.68];
+ const raw=target?target.x:0;
+ return Math.max(lo+.02,Math.min(hi-.02,raw));
 }

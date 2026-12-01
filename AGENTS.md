@@ -28,3 +28,9 @@
 ## 项目只读 MCP 开发交接
 
 接到用户主动交来的 ChatGPT 任务书，先核对 `project_id=yilu-changge`、`baseline_snapshot_id`、HEAD 和 `code_fingerprint`；只比较本任务相关的新差异，不回滚现有 dirty 或无目的重新研究全仓。按已授权范围实现并记录实际检查／证据，最后用 `./tools/project-reader/yilu-bridge finalize --task 任务编号 --result 项目内结果文档.md` 更新快照。入口见 `docs/ai-bridge/RUNBOOK.md`。这属于 Codex 项目操作约定，不表示 ChatGPT 可自动执行本地 Skill、命令或写任务。
+
+## 工具链与性能检查入口
+
+- Codex 与 Antigravity 继续共用本文件，不再复制一份可能漂移的项目规则。当前玩法与候选验收以 `AI_HANDOFF.md` 最新记录及对应 `HANDOFF.md` 任务范围为准。
+- 已有构建的只读审计：`python3 tools/wechat-dev-audit.py build/wechat-实际版本-构建号`。它核对源码/发布文件、包体及静态纹理像素估算，不运行测试、不构建、不上传；不能替代手机性能实测。
+- 工具取舍及后续优化建议见 `docs/微信小游戏工具链联合评审-20261201.md`；真机记录见 `docs/TESTING.md`。优先复用官方微信 CLI 和现有平台层；不要用全局禁止 DOM 的规则误删受环境保护的浏览器适配，也不要把新服务/插件安装当成普通开发的前置条件。

@@ -17,13 +17,21 @@ type Point={x:number;y:number;s:number};
 const FONT='"PingFang SC","Source Han Sans SC",sans-serif';
 const COLORS={thunder:'#96E8F5',flame:'#FFD083',shield:'#A6E3D8',power:'#F6D78D'};
 const NAMES:Record<string,string>={thunder:'连锁雷',flame:'烈焰',blade:'扇刃',shield:'护盾'};
-export const GROWTH_PICKUP_SECONDS=3.2;
+export const GROWTH_PICKUP_SECONDS=1.8;
+export function growthStatusHeight(hasEffects:boolean):number{return hasEffects?34:22;}
 const finite=(n:number,fallback=0)=>Number.isFinite(n)?n:fallback;
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 
 function rounded(ctx:GrowthPaint,x:number,y:number,w:number,h:number,r=7){
  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);
  ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function chamfered(ctx:GrowthPaint,x:number,y:number,w:number,h:number,c=5){
+ const cc=Math.min(c,w/4,h/3);
+ ctx.beginPath();
+ ctx.moveTo(x+cc,y);ctx.lineTo(x+w-cc,y);ctx.lineTo(x+w,y+cc);ctx.lineTo(x+w,y+h-cc);
+ ctx.lineTo(x+w-cc,y+h);ctx.lineTo(x+cc,y+h);ctx.lineTo(x,y+h-cc);ctx.lineTo(x,y+cc);
+ ctx.closePath();
 }
 function font(ctx:GrowthPaint,size:number){ctx.font=`600 ${size}px ${FONT}`;ctx.textAlign='left';ctx.textBaseline='middle';}
 function fit(ctx:GrowthPaint,value:string,width:number){
@@ -37,43 +45,45 @@ function twoLines(ctx:GrowthPaint,value:string,width:number){
  return i<chars.length?[first,fit(ctx,chars.slice(i).join(''),width)]:[first];
 }
 
-/** Reward receipt, shown under the fixed HUD. It never owns game state. */
+/** Compact reward banner shown briefly under the slimmed HUD. Never owns game state. */
 export function drawGrowthPickup(ctx:GrowthPaint,o:{W:number;y:number;age:number;title:string;detail:string;icon:string|null;color:string}){
  if(!Number.isFinite(o.age)||o.age<=0||o.age>=GROWTH_PICKUP_SECONDS||o.W<160)return;
- const opacity=Math.min(1,o.age/.15,(GROWTH_PICKUP_SECONDS-o.age)/.35);
- const w=Math.min(o.W-108,270),x=(o.W-w)/2,y=o.y-5*(1-Math.min(1,o.age/.15));
- const hasIcon=!!(o.icon&&MANIFEST.frames[o.icon]),tx=x+(hasIcon?50:14),tw=w-(hasIcon?64:28);
+ const opacity=Math.min(1,o.age/.12,(GROWTH_PICKUP_SECONDS-o.age)/.30);
+ const w=Math.min(o.W-96,248),x=(o.W-w)/2,y=o.y-4*(1-Math.min(1,o.age/.12));
+ const hasIcon=!!(o.icon&&MANIFEST.frames[o.icon]),tx=x+(hasIcon?38:12),tw=w-(hasIcon?48:24);
  ctx.save();ctx.globalAlpha*=opacity;
- font(ctx,12);const lines=twoLines(ctx,o.detail,tw),h=lines.length>1?74:58;
- rounded(ctx,x,y,w,h);ctx.fillStyle='rgba(16,31,43,.95)';ctx.fill();
- ctx.strokeStyle=o.color;ctx.lineWidth=1;ctx.stroke();
- ctx.fillStyle=o.color;ctx.fillRect(x+9,y+11,3,h-22);
+ font(ctx,11);const lines=twoLines(ctx,o.detail,tw),h=lines.length>1?52:40;
+ chamfered(ctx,x,y,w,h,6);ctx.fillStyle='rgba(14,28,40,.90)';ctx.fill();
+ ctx.strokeStyle=o.color;ctx.lineWidth=1.2;ctx.stroke();
+ ctx.fillStyle=o.color;ctx.fillRect(x+7,y+8,2.5,h-16);
  if(hasIcon){
-  const f=MANIFEST.frames[o.icon!],side=29,iconH=side/Math.max(1,f.r[2]/f.r[3]);
-  ctx.frame(o.icon!,x+31,y+h/2,iconH,{center:true,role:'growth_pickup',actorId:o.icon});
+  const f=MANIFEST.frames[o.icon!],side=22,iconH=side/Math.max(1,f.r[2]/f.r[3]);
+  ctx.frame(o.icon!,x+23,y+h/2,iconH,{center:true,role:'growth_pickup',actorId:o.icon});
  }
- font(ctx,14);ctx.fillStyle='#FFF0C9';ctx.fillText(fit(ctx,o.title,tw),tx,y+18);
- font(ctx,12);ctx.fillStyle='#D6E1DD';lines.forEach((line,i)=>ctx.fillText(line,tx,y+39+i*16));
- // The remaining display time is readable without a pulsing or moving label.
- ctx.globalAlpha*=.65;ctx.fillStyle=o.color;ctx.fillRect(x+12,y+h-5,(w-24)*(1-o.age/GROWTH_PICKUP_SECONDS),1);
+ font(ctx,12);ctx.fillStyle='#FFF0C9';ctx.fillText(fit(ctx,o.title,tw),tx,y+13);
+ font(ctx,11);ctx.fillStyle='#D6E1DD';lines.forEach((line,i)=>ctx.fillText(line,tx,y+28+i*13));
+ ctx.globalAlpha*=.65;ctx.fillStyle=o.color;ctx.fillRect(x+10,y+h-3,(w-20)*(1-o.age/GROWTH_PICKUP_SECONDS),1.5);
  ctx.restore();
 }
 
-/** Persistent, numeric feedback. y is the top edge; callers reserve 44 px. */
+/** Compact persistent numeric pill. Single-row (22px) until passive effects or a trial general are active (34px). */
 export function drawGrowthStatus(ctx:GrowthPaint,o:{W:number;y:number;damage:number;speed:number;shield:number;effects:string[];generalName?:string}){
  if(o.W<160)return;
- const w=Math.min(o.W-74,270),x=o.W-w-8,h=43;
+ const effects=Array.from(new Set(o.effects)).filter(id=>NAMES[id]).map(id=>NAMES[id]);
+ if(o.generalName)effects.push('援将·'+o.generalName);
+ const hasEffects=effects.length>0;
+ const w=Math.min(o.W-60,244),x=o.W-w-8,h=growthStatusHeight(hasEffects);
  const attack=Math.max(0,Math.round((finite(o.damage,1)-1)*100));
  const haste=Math.max(0,Math.round((finite(o.speed,1)-1)*100));
  const shield=Math.max(0,Math.round(finite(o.shield)));
- ctx.save();rounded(ctx,x,o.y,w,h,5);ctx.fillStyle='rgba(16,31,43,.82)';ctx.fill();
- ctx.strokeStyle='rgba(185,164,116,.35)';ctx.lineWidth=1;ctx.stroke();
- font(ctx,12);ctx.fillStyle='#EED6A3';
- ctx.fillText(fit(ctx,`本局  攻+${attack}%  速+${haste}%  护盾${shield}`,w-18),x+9,o.y+13);
- const effects=Array.from(new Set(o.effects)).filter(id=>NAMES[id]).map(id=>NAMES[id]);
- if(o.generalName)effects.push('援将·'+o.generalName);
- font(ctx,11);ctx.fillStyle=effects.length?'#A9E3D7':'#BAC4C3';
- ctx.fillText(fit(ctx,effects.join(' · ')||'击破宝箱，强化本局招式',w-18),x+9,o.y+31);
+ ctx.save();chamfered(ctx,x,o.y,w,h,5);ctx.fillStyle=hasEffects?'rgba(14,28,40,.78)':'rgba(14,28,40,.72)';ctx.fill();
+ ctx.strokeStyle='rgba(218,182,114,.52)';ctx.lineWidth=1;ctx.stroke();
+ font(ctx,11);ctx.fillStyle='#EED6A3';
+ ctx.fillText(fit(ctx,`攻+${attack}%  速+${haste}%  护盾${shield}`,w-16),x+8,o.y+11);
+ if(hasEffects){
+  font(ctx,10);ctx.fillStyle='#A9E3D7';
+  ctx.fillText(fit(ctx,effects.join(' · '),w-16),x+8,o.y+25);
+ }
  ctx.restore();
 }
 
@@ -124,12 +134,20 @@ export function drawGrowthImpact(ctx:GrowthPaint,o:{kind:'thunder'|'flame'|'shie
  ctx.restore();
 }
 
-/** A narrow row under the growth strip, clear of all treasure/support slots. */
-export function drawMomentumStatus(ctx:GrowthPaint,o:{W:number;y:number;active:boolean;remaining:number;charge:number;combo:number}){
+/** Slim momentum bar drawn directly at `y`, clear of the left treasure/support rail. */
+export function drawMomentumStatus(ctx:GrowthPaint,o:{W:number;y:number;active:boolean;remaining:number;charge:number;combo:number;comboAge?:number;reducedMotion?:boolean}){
  if(o.W<160)return;
- const w=Math.min(o.W-74,270),x=o.W-w-8,y=o.y+45,color=o.active?'#FFE1A1':'#A9E3D7';
- ctx.save();rounded(ctx,x,y,w,23,5);ctx.fillStyle='rgba(16,31,43,.90)';ctx.fill();
- font(ctx,11);ctx.fillStyle=color;
- ctx.fillText((o.active?'破阵 '+o.remaining.toFixed(1)+'秒':'战意 '+o.charge+'/12')+(o.combo>1?' · 连破 '+o.combo:''),x+9,y+10);
- ctx.fillStyle=color;ctx.fillRect(x+9,y+19,(w-18)*clamp(o.active?o.remaining/8:o.charge/12,0,1),2);ctx.restore();
+ const w=Math.min(o.W-60,244),x=o.W-w-8,y=o.y,color=o.active?'#FFE1A1':'#A9E3D7';
+ ctx.save();chamfered(ctx,x,y,w,18,4);ctx.fillStyle=o.active?'rgba(58,28,16,.84)':'rgba(14,28,40,.78)';ctx.fill();
+ font(ctx,10);ctx.fillStyle=color;
+ const status=o.active?'破阵 '+o.remaining.toFixed(1)+'秒':'战意 '+o.charge+'/12';
+ const comboAge=o.comboAge??Infinity;
+ if(o.combo>=8){
+  const lead=status+' · 连破 ';
+  ctx.fillText(lead,x+8,y+8);
+  const numberX=x+8+ctx.measureText(lead).width;
+  const bounce=!o.reducedMotion&&comboAge>=0&&comboAge<.24?Math.sin(Math.PI*comboAge/.24):0;
+  font(ctx,10+3*bounce);ctx.fillStyle='#FFE7AC';ctx.fillText(String(o.combo),numberX,y+8-bounce);
+ }else ctx.fillText(status+(o.combo>1?' · 连破 '+o.combo:''),x+8,y+8);
+ ctx.fillStyle=color;ctx.fillRect(x+8,y+14.5,(w-16)*clamp(o.active?o.remaining/8:o.charge/12,0,1),2.5);ctx.restore();
 }

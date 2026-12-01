@@ -1,16 +1,19 @@
 // @ts-nocheck
 import {resolveActorPresentation,actorPoseDiagnostic} from './ActorPresentation';
-import {constrainMarch,wallAt} from './RouteCollision';
+import {constrainMarch,wallAt,clearWallSupplies} from './RouteCollision';
 import {R3_ACTOR_META} from './R3Art';
 import {volleyTrails,volleyPoint} from './VolleyPresentation';
 import {createRunGrowth,grantRunGrowth,runGrowthStats,treasureGrowth} from './RunGrowth';
 import {createMomentum,earnMomentum,momentumView} from './BattleMomentum';
-import {drawMomentumStatus,drawGrowthPickup,drawGrowthStatus,drawGrowthImpact} from './GrowthPresentation';
+import {drawMomentumStatus,drawGrowthPickup,drawGrowthStatus,drawGrowthImpact,GROWTH_PICKUP_SECONDS,growthStatusHeight} from './GrowthPresentation';
+import {drawAmbientParticles,drawHeroAura,drawImpactSparks,drawMomentumSpeedLines,drawCinemaBanner,drawBossEnergyTelegraph,drawActionSkillButtons,drawSkyPillars} from './BattleVfx';
+import {resolveTreasureSkill,resolvePersonSkill,resolveDefaultTactic} from './TacticSkills';
 import {hitReadout,enemyHitPose,enemyFallPose,casualtySlotPose} from './CombatFeedback';
+import {battleHeaderLayout} from './MenuLayout';
 /** Port of approved preview state and projection to the real Cocos scene.
  * Native renderer is injected; no DOM, Canvas, demo lineup, autopilot or debug progression.
  * Source provenance: docs/BATTLE-PREVIEW-20260926/preview.js. */
-import {WEAPON_DATA,PEOPLE,TREASURES,CHAPTERS,TUNING,routeFor,requiredOfficers,BOSS_PATTERNS,PACING,marchSpeed,COMPANION_STYLE,difficultyFor,ACTOR_WEAPONS} from './data';
+import {WEAPON_DATA,PEOPLE,TREASURES,CHAPTERS,TUNING,routeFor,requiredOfficers,BOSS_PATTERNS,PACING,marchSpeed,COMPANION_STYLE,difficultyFor,ACTOR_WEAPONS,isFortressChapter,FORTRESS_CALLOUTS,NIGHT_GARRISONS} from './data';
 import {combatTuningFor} from './CombatTuning';
 import {ENEMY_PROFILES,volleyBonus,reductionProduct,enemyArmor} from './EnemyProfiles';
 import {EncounterDirector,reachableSafety} from './EncounterDirector';
@@ -35,8 +38,8 @@ function sound(phase,w={},target=null,heavy=false){
 function actorWeapon(actor,k=''){if(actor==='hero')return S.weapon;const id=actor.split(':')[1];if(ACTOR_WEAPONS[id])return ACTOR_WEAPONS[id];return Object.keys(WEAPON_DATA).find(k=>WEAPON_DATA[k].owner===id)||COMPANION_STYLE[id]?.family||(/shemao/.test(k)?'liannu':/guandao/.test(k)?'guandao':'spear');}
 function bossWeapon(){const id=CHAPTERS[options.chapter].boss;const w=Object.values(WEAPON_DATA).find(w=>w.owner===id);return w?.label||'兵阵';}
 function shootableGate(e){const z=e.d-S.dist;return !S.encounterStop&&!e.fixed&&!e.passed&&z>0&&z<=Math.min(TUNING.gateHitWindow,marchSpeed(options.chapter)*4.5);}
-function gateHit(e,source,w){if(!shootableGate(e))return;const identity=(w.attackId||source)+':'+(w.subAttackId??w.projectileId);e.hitAttacks=e.hitAttacks||new Set();if(e.hitAttacks.has(identity))return;e.hitAttacks.add(identity);const before=e.val;e.initial??=e.val;e.growthCap??=CHAPTERS[options.chapter].gateGrowthCap;e.val=Math.min(e.initial+e.growthCap,e.val+TUNING.gateHitStep);if(e.val===before)return;e.flip=.15;record('gate',source,e.id,e.val-before,{attackId:w.attackId,subAttackId:w.subAttackId??w.projectileId,cap:e.initial+e.growthCap});sound('impact',w,e);}
-function extraSupport(dt){if(S.ended||!S.support.id||S.support.id==='hua')return;const sp=S.support;sp.cd=Math.max(0,sp.cd-dt);if(sp.cd>0)return;sp.cd=12;sp.uses++;sp.flash=1;const id=sp.id;activeSource='support:'+id;if(id==='lusu'){const restored=restoreLoss(3,'lusu',S.t-12);toast('鲁肃 · 救回 '+restored,'good');}else if(id==='huangyueying'){if(S.weapon==='jiguannu')S.nextMechanismBreak=true;else wave({k:'g_wave_spear',x:S.heroX,z:.5,speed:60,range:40,hw:.12,pierce:2,dmg:3,h:.3});}else if(['diao','xun','sunjian'].includes(id)){addTroops(2,'support');toast(PEOPLE[id]+' · 鼓舞 +2','good');}else{const p=({guo:['spear','料敌穿阵','#A9CEE7'],zhou:['guandao','风火策应','#EFAB6D'],zhuge:['shemao','连弩策应','#B6DFB6'],pang:['huaji','连环策应','#D8BE91'],sima:['guandao','破阵策应','#CAB9E3']})[id]||['spear','策应','#E6CD93'];wave({k:'g_wave_'+p[0],x:S.heroX,z:.5,speed:40,range:40,hw:.5,pierce:6,dmg:4,h:.4,wide:id==='zhuge'?.8:2,color:p[2],snake:id==='zhuge'?.5:0});toast(PEOPLE[id]+' · '+p[1],'gold');}const res=resonance(S.weapon);if(res.state==='on'&&res.who===id&&!S.resUsed[id]){S.resUsed[id]=true;S.resFlash=1.2;wave({k:'f2_bladeWave',x:S.heroX,z:.5,speed:50,range:45,hw:.6,pierce:99,dmg:9,h:.5,wide:2.2});record('resonance',id,'team',1);}record('support',id,'team',1);}
+function gateHit(e,source,w){if(!shootableGate(e))return;const identity=(w.attackId||source)+':'+(w.subAttackId??w.projectileId);e.hitAttacks=e.hitAttacks||new Set();if(e.hitAttacks.has(identity))return;e.hitAttacks.add(identity);const before=e.val;e.initial??=e.val;e.growthCap??=CHAPTERS[options.chapter].gateGrowthCap;e.val=Math.min(e.initial+e.growthCap,e.val+TUNING.gateHitStep);if(e.val===before)return;e.flip=.15;if(before<=0&&e.val>0){const gz=e.d-S.dist;S.hapticPulse=(S.hapticPulse||0)+1;pushSpark(e.x,gz,'#7EF5BE',true,(e.id||1)*3.1);fx('growth-shield',e.x,gz,.5,.45,{points:[{x:e.x,d:e.d}]});toast('逆转！+'+e.val,'good');}record('gate',source,e.id,e.val-before,{attackId:w.attackId,subAttackId:w.subAttackId??w.projectileId,cap:e.initial+e.growthCap});sound('impact',w,e);}
+function extraSupport(dt){if(S.ended||!S.support.id||S.support.id==='hua')return;const sp=S.support;sp.cd=Math.max(0,sp.cd-dt);if(sp.cd>0)return;sp.cd=12;sp.uses++;sp.flash=1;const id=sp.id;activeSource='support:'+id;let cinemaSub='策应增援';if(id==='lusu'){const restored=restoreLoss(3,'lusu',S.t-12);cinemaSub='救回 '+restored+' 名伤兵';toast('鲁肃 · 救回 '+restored,'good');}else if(id==='huangyueying'){cinemaSub=S.weapon==='jiguannu'?'破甲连弩强化':'连弩穿阵支援';if(S.weapon==='jiguannu')S.nextMechanismBreak=true;else wave({k:'g_wave_spear',x:S.heroX,z:.5,speed:60,range:40,hw:.12,pierce:2,dmg:3,h:.3});}else if(['diao','xun','sunjian'].includes(id)){cinemaSub='鼓舞全军 · 兵力 +2';addTroops(2,'support');toast(PEOPLE[id]+' · 鼓舞 +2','good');}else{const p=({guo:['spear','料敌穿阵','#A9CEE7'],zhou:['guandao','风火策应','#EFAB6D'],zhuge:['shemao','连弩策应','#B6DFB6'],pang:['huaji','连环策应','#D8BE91'],sima:['guandao','破阵策应','#CAB9E3']})[id]||['spear','策应','#E6CD93'];cinemaSub=p[1];wave({k:'g_wave_'+p[0],x:S.heroX,z:.5,speed:40,range:40,hw:.5,pierce:6,dmg:4,h:.4,wide:id==='zhuge'?.8:2,color:p[2],snake:id==='zhuge'?.5:0});toast(PEOPLE[id]+' · '+p[1],'gold');}triggerCinema({kind:'support',priority:2,title:PEOPLE[id]+' · 策应',subtitle:cinemaSub,portraitKey:pick('c20_portrait_'+id,'g_portrait_'+id),accentColor:'#6CE0C6',life:1.55});const res=resonance(S.weapon);if(res.state==='on'&&res.who===id&&!S.resUsed[id]){S.resUsed[id]=true;S.resFlash=1.2;wave({k:'f2_bladeWave',x:S.heroX,z:.5,speed:50,range:45,hw:.6,pierce:99,dmg:9,h:.5,wide:2.2});record('resonance',id,'team',1);}record('support',id,'team',1);}
 // ───────────────────────── 尺寸与分区 ─────────────────────────
 const SIZES = {
   '360×640': {W: 360, H: 640, top: 20, bottom: 0, label: '360×640 小屏'},
@@ -56,10 +59,9 @@ let L = null; // 当前布局
 function layout(sz) {
   const {W, H, top, bottom} = sz;
   const T = top + 4;
-  const row1 = {x: 0, y: T, w: W, h: 36};
-  const row2 = {x: 0, y: T + 42, w: W, h: 40};
-  const hudBottom = T + 82;
-  const P0 = hudBottom + 8;
+  const header=battleHeaderLayout(W,top,sz.capsule);
+  const {hudBottom}=header;
+  const P0 = hudBottom + 4;
   const z4y = H - bottom - 48;
   const ph = z4y - P0;
   const Z1 = [P0, P0 + ph * .22], Z2 = [Z1[1], Z1[1] + ph * .40], Z3 = [Z2[1], z4y], Z4 = [z4y, H];
@@ -70,8 +72,8 @@ function layout(sz) {
   const c = Z23 * a / (1 - a);
   const ppu = W * .40;                      // 主将所在深度：1 世界单位 = 0.4W
   const zAt = y => c * (heroY - hy) / (y - hy) - c;
-  return {W, H, top, bottom, T, row1, row2, hudBottom, P0, Z1, Z2, Z3, Z4, heroY, hy, c, ppu, cx: W / 2,
-    zZ12: zAt(Z1[1]), zP0: zAt(P0), zAt, capsule: {x: W - 7 - 87, y: top + 4 + 2, w: 87, h: 32}};
+  return {W, H, top, bottom, T, header, hudBottom, P0, Z1, Z2, Z3, Z4, heroY, hy, c, ppu, cx: W / 2,
+    zZ12: zAt(Z1[1]), zP0: zAt(P0), zAt, reducedMotion:!!sz.reducedMotion};
 }
 function proj(x, z) { const s = L.c / (z + L.c); return {x: L.cx + x * L.ppu * s, y: L.hy + (L.heroY - L.hy) * s, s}; }
 function zoneOf(y) { return y < L.Z1[1] ? 1 : y < L.Z2[1] ? 2 : y < L.Z3[1] ? 3 : 4; }
@@ -171,6 +173,8 @@ function newWorld(state) {
     availableWeapons:[...L0.weapons],runWeapons:[],runGot: [], storage: [], defeatedOfficerIds: [], defeatedBossId: null,losses:[],hostileShots:[],enemyLifecycle:{},waveAccounting:{},pendingSquads:[],pendingBossGuards:[],nextThreatAttempt:{},resolvedEnemyAttacks:new Set(),sourceProtection:{},damageSources:{},damageHistory:[],avoidances:0,progressEligible:[],
     arms: 'bow', volleyT: 1.0, volleyPose: 0, burstLeft: 0, burstT: 0,
     resUsed: {}, resFlash: 0, chipFlash: 0, pipFlash: -1, pipT: 0, show: 0, seal: null,
+    sparks: [], cinema: null, lastStreakCallout: 0,
+    skillsUsed: 0, peakTroops: BASE_TROOPS, tacticCd: 0, burstSkillCd: 0,
     timing:{march:0,officer:0,boss:0,intentionalHitStop:0},stats: {bossStrikes: 0, dodged: 0, hitTaken: 0, volleys: 0, arrowsHit: 0, taiping: 0, supportSaved: 0, crates: {}},
     scen: [], wall: null, bumped: 0, ended: false, ctrl: 'manual', log: []};
   // 传国玉玺：开局兵力 +20%，每局 1 次（开局即结算，槽显示“已用”）
@@ -181,6 +185,10 @@ function newWorld(state) {
     toast('传国玉玺 · 开局兵力 +' + add, 'gold');
   }
   if(S.slots.qi.id==='jiuzhouyin'){S.troops+=8;S.troopShown=S.troops;}
+  const cityCount=new Set((L0.nightGarrisons||[]).filter(id=>NIGHT_GARRISONS.some(g=>g.id===id))).size;
+  if(cityCount){S.troops+=cityCount*2;S.troopShown=S.troops;logEv('treasure','守城虎符 · 开局精兵 +'+cityCount*2);}
+  S.nightAid={until:0,next:0,volleys:0,unlocked:cityCount>0,style:(L0.nightAwakenedArms||[]).includes('ward')?'ward':'bolt'};
+  S.peakTroops=Math.max(S.peakTroops||0,S.troops);
   S.momentumStats=momentumView(S.momentum,S.t);S.growthStats=runGrowthStats(S.growth);S.growthShield=S.growthStats.shield;
   buildCourse();
   if (state === 'general') setupGeneral();
@@ -197,7 +205,7 @@ function resonance(w) {
 }
 
 // 关卡片段（世界距离 d）
-function buildCourse(){S.course=routeFor(options.chapter,options.lineup.weapons,options.lineup.treasurePool,S.weapon);if(options.lineup.replayOrder==='elite')S.course=S.course.map(e=>e.type==='squad'?{...e,enemyKind:e.enemyKind==='light'?'guard':e.enemyKind,elite:true}:e);if(options.lineup.replayOrder==='few-supplies')S.course=S.course.map(e=>e.type==='crate'&&e.kind==='grain'?{...e,n:Math.max(1,Math.floor((e.n||6)*.5))}:e);if(options.lineup.replayOrder==='double-officers'){S.course.push({type:'officer',person:CHAPTERS[options.chapter].boss,d:CHAPTERS[options.chapter].length*.74,x:.45});S.course.sort((a,b)=>a.d-b.d);}S.courseLen=CHAPTERS[options.chapter].length;S.ci=0;S.lap=0;}
+function buildCourse(){S.course=routeFor(options.chapter,options.lineup.weapons,options.lineup.treasurePool,S.weapon);if(options.lineup.replayOrder==='elite')S.course=S.course.map(e=>e.type==='squad'?{...e,enemyKind:e.enemyKind==='light'?'guard':e.enemyKind,elite:true}:e);if(options.lineup.replayOrder==='few-supplies')S.course=S.course.map(e=>e.type==='crate'&&e.kind==='grain'?{...e,n:Math.max(1,Math.floor((e.n||6)*.5))}:e);if(options.lineup.replayOrder==='double-officers'){S.course.push({type:'officer',person:CHAPTERS[options.chapter].boss,d:CHAPTERS[options.chapter].length*.74,x:.45});S.course.sort((a,b)=>a.d-b.d);}if(S.nightAid.unlocked){const aid={type:'crate',kind:'nightAid',d:CHAPTERS[options.chapter].length*.48,x:0};clearWallSupplies([...S.course.filter(e=>e.type==='wall'),aid]);S.course.push(aid);S.course.sort((a,b)=>a.d-b.d);}S.courseLen=CHAPTERS[options.chapter].length;S.ci=0;S.lap=0;}
 const SPAWN_Z=()=>Math.max(60,L.zP0*.82);
 function enemyEvent(e,stage,detail={}){const row=S.enemyLifecycle[e.id]||(S.enemyLifecycle[e.id]={enemyId:e.id,waveId:e.waveId||'reinforcement',enemyKind:e.enemyKind||'light',events:[]});row.events.push({stage,t:S.t,z:e.d-S.dist,...detail});}
 function spawnCourse(){
@@ -222,7 +230,7 @@ function spawn(e, d) {
      const entity={id:e.headIDs?.[index]??EID++,waveId:e.waveId,type:'enemy',x:Math.max(-.86,Math.min(.86,(e.x||0)+dx+stagger)),d:d+row*(e.formation==='line'?1.4:1.05)+(e.formation==='stagger'?col*.35:0),hp:ENEMY_PROFILES[e.enemyKind|| (e.elite?'guard':'light')].hp*difficulty.ordinaryHPMultiplier,enemyKind:e.enemyKind||(e.elite?'guard':'light'),elite:(e.enemyKind|| (e.elite?'guard':'light'))!=='light',phase:'approach',pt:0,attackN:0,formation:e.formation||'triple',walk:rnd(),dead:0};S.ents.push(entity);if(!e.headIDs)enemyEvent(entity,'planned');enemyEvent(entity,'spawned');
     }
   } else if (e.type === 'crate') {
-    const hp = {grain: 5, weapon: 6, arms: 6, treasure: 7, general:7, power:5, guard:5, haste:5}[e.kind];
+    const hp = {nightAid: 1000000000,grain: 5, weapon: 6, arms: 6, treasure: 7, general:7, power:5, guard:5, haste:5}[e.kind];
     const gives = e.gives === 'same' || (S.lap > 0 && e.kind === 'weapon') ? S.weapon : e.gives; // 第二圈起兵器匣只升阶，不回退兵器
     S.ents.push({id: EID++, type: 'crate', kind: e.kind, gives,trial:!!e.trial,upgrade:!!e.upgrade,n:e.n,choiceId:e.choiceId,choiceRole:e.choiceRole,rewardXP:e.rewardXP, x: e.x, d, hp, max: hp, open: 0, hitT: 0});
   } else if (e.type === 'gates') {
@@ -237,7 +245,46 @@ function setupGeneral() {
   S.progress=1;S.speed=0;S.state='general';S.progressEligible.push(4);director.active=director.active.filter(t=>t.released);for(const e of S.ents)if(e.phase==='warn'&&!e.telegraph?.released){e.phase='idle';e.pt=0;e.telegraph=null;}
   S.boss = {name: PEOPLE[CHAPTERS[options.chapter].boss], person:CHAPTERS[options.chapter].boss,weapon: bossWeapon(),z:17,hp:CHAPTERS[options.chapter].bossHP,max:CHAPTERS[options.chapter].bossHP,trail:CHAPTERS[options.chapter].bossHP, phase: 'idle', pt: 0, band: [-1, 0], hit: 0, cycleN: 0, down: 0, flags: 4, flagFx: []};
   S.minT = 1.5;
+  const fc=FORTRESS_CALLOUTS[options.chapter];
+  triggerCinema({kind:'boss',priority:3,title:'敌将 · '+S.boss.name,subtitle:fc?fc.tag+' · 多段攻势':S.boss.weapon+' · 迎战',portraitKey:pick('c20_portrait_'+S.boss.person,'g_portrait_'+S.boss.person),accentColor:'#E85B48',life:1.8});
   for(const side of [-1,1])for(let i=0;i<3;i++)spawnBossGuard(side*(.57+(i%2)*.22),S.dist+14+Math.floor(i/2)*2.4,'boss:'+S.boss.person+':opening');
+}
+function maintainMarchEscalation(dt){
+  if(!S.course.length||S.state==='general'||S.encounterStop||S.ended||(options.diagnostic&&options.noFriendlyFire))return;
+  const ch=options.chapter,fortress=isFortressChapter(ch),fc=FORTRESS_CALLOUTS[ch];
+  const liveCount=()=>S.ents.filter(e=>e.type==='enemy'&&!e.dead).length;
+  if(fortress&&fc&&S.progress>=.36&&!S.midClimaxDone){
+    S.midClimaxDone=true;
+    triggerCinema({kind:'boss',priority:2,title:fc.midTitle,subtitle:fc.midSub,portraitKey:pick('c20_portrait_'+CHAPTERS[ch].boss,'g_portrait_'+CHAPTERS[ch].boss),accentColor:'#E85B48',life:1.65});
+    if(liveCount()<difficulty.visibleEnemyCap-4){
+      const midKind=ch>=13?'shield':'guard';
+      spawn({type:'squad',x:-.45,n:4+Math.floor(ch/5),formation:'pair',enemyKind:midKind,waveId:CHAPTERS[ch].id+':fortress:midL'},Math.min(S.courseLen-1,S.dist+27));
+      spawn({type:'squad',x:.45,n:3+Math.floor(ch/6),formation:'pair',enemyKind:ch>=6?'archer':'light',waveId:CHAPTERS[ch].id+':fortress:midR'},Math.min(S.courseLen-1,S.dist+29));
+    }
+  }
+  if(S.progress>=.72&&!S.lateClimaxDone){
+    S.lateClimaxDone=true;
+    if(fortress&&fc){
+      triggerCinema({kind:'boss',priority:2,title:fc.lateTitle,subtitle:fc.lateSub,portraitKey:pick('c20_portrait_'+CHAPTERS[ch].boss,'g_portrait_'+CHAPTERS[ch].boss),accentColor:'#E85B48',life:1.65});
+    }else{
+      toast('关前精锐 · 护营迎击！','gold');
+    }
+    if(liveCount()<difficulty.visibleEnemyCap-4){
+      const frontKind=fortress?(ch>=13?'shield':'guard'):(ch>=4?'guard':'light');
+      spawn({type:'squad',x:0,n:fortress?8+Math.floor(ch/3):6+Math.floor(ch/4),formation:'line',enemyKind:frontKind,elite:fortress||ch>=2,waveId:CHAPTERS[ch].id+':fortress:late'},Math.min(S.courseLen-1,S.dist+26));
+    }
+  }
+  if(S.progress>=.52&&S.dist<S.courseLen-5){
+    const aheadLive=S.ents.filter(e=>e.type==='enemy'&&!e.dead&&e.d-S.dist>1&&e.d-S.dist<38).length;
+    S.droughtT=aheadLive<4?(S.droughtT||0)+dt:0;
+    if(S.droughtT>=1.8&&liveCount()<difficulty.visibleEnemyCap-6){
+      S.droughtT=0;
+      S.vanguardN=(S.vanguardN||0)+1;
+      const side=(S.vanguardN%3-1)*.42;
+      const kind=ch>=6&&S.vanguardN%3===0?'archer':ch>=2&&S.vanguardN%2===0?'guard':'light';
+      spawn({type:'squad',x:side,n:5+Math.min(6,Math.floor(ch/2)),formation:'stagger',enemyKind:kind,waveId:CHAPTERS[ch].id+':outrider:'+S.vanguardN},Math.min(S.courseLen+2,S.dist+28));
+    }
+  }
 }
 
 // ───────────────────────── 主循环 ─────────────────────────
@@ -252,14 +299,16 @@ function step(dt) {
     S.casualties=S.casualties.filter(c=>feedbackNow()-c.at<1.05);
     for(const e of S.ents)if(e.dead)e.dead+=dt;
     S.fx=S.fx.filter(f=>(f.t+=dt)<f.life);
+    S.sparks=(S.sparks||[]).filter(sp=>(sp.age+=dt)<sp.life);
+    if(S.cinema){S.cinema.age+=dt;if(S.cinema.age>=S.cinema.life)S.cinema=null;}
     if(S.boss?.phase==='yield'){S.boss.pt+=dt;for(const f of S.boss.flagFx)f.t+=dt;}
     if(S.seal)S.seal.t+=dt;
     return;
   }
   S.hitStop=0; // No global simulation pause. Heavy impacts hold only the attacker pose.
-  S.t += dt;S.momentumStats=momentumView(S.momentum,S.t);
+  S.t += dt;nightAidStep();S.momentumStats=momentumView(S.momentum,S.t);
   if(S.t>=S.shieldRefresh){S.growthShield=S.growthStats.shield;S.shieldRefresh=S.t+10;}
-  if(S.growthNotices.length&&S.t-S.growthNotices[0].at>3.2){S.growthNotices.shift();if(S.growthNotices[0])S.growthNotices[0].at=S.t;}
+  if(S.growthNotices.length&&S.t-S.growthNotices[0].at>GROWTH_PICKUP_SECONDS){S.growthNotices.shift();if(S.growthNotices[0])S.growthNotices[0].at=S.t;}
   
   // 横移：追随拖动目标，但受最大横移速度限制（赤兔 ×1.25，本局生效）
   const vmax = moveSpeed();
@@ -279,7 +328,7 @@ function step(dt) {
   director.prune(S.t);
   for(let segment=1;segment<=3;segment++)if(S.dist/S.courseLen>=segment/4&&!S.progressEligible.includes(segment))S.progressEligible.push(segment);
   if(S.state!=='general'){S.progress=Math.min(1,S.dist/S.courseLen);if(S.dist>=S.courseLen+5&&requiredOfficers(options.chapter).every(id=>S.defeatedOfficerIds.includes(id)))setupGeneral();}
-  spawnCourse();flushBossGuards();
+  spawnCourse();flushBossGuards();maintainMarchEscalation(dt);
   scenery(dt);
   if (!S.ended&&!(options.diagnostic&&options.noFriendlyFire)) { activeSource="hero";heroAttack(dt); activeSource="companion";if(companionsOn)companionsAttack(dt);activeSource="troop";troopVolley(dt); }
   // 部曲归零：本局失败，停止攻防，3 秒后重开当前状态（预览行为）
@@ -293,12 +342,17 @@ function step(dt) {
   updateArrows(dt);
   if(!S.ended)supportStep(dt);extraSupport(dt);
   S.fx = S.fx.filter(f => (f.t += dt) < f.life);
+  S.sparks = (S.sparks || []).filter(sp => (sp.age += dt) < sp.life);
+  if (S.cinema) { S.cinema.age += dt; if (S.cinema.age >= S.cinema.life) S.cinema = null; }
   S.casualties = S.casualties.filter(c => S.t-c.at<1.05);
   S.deltas = S.deltas.filter(d => (d.t += dt) < .9);
   S.troopShown += (S.troops - S.troopShown) * Math.min(1, dt * 10);
   S.shake = Math.max(0, S.shake - dt * 3); S.redFlash = Math.max(0, S.redFlash - dt * 2.2);
   S.chipFlash = Math.max(0, S.chipFlash - dt); S.resFlash = Math.max(0, S.resFlash - dt); S.show = Math.max(0, S.show - dt);
   S.volleyPose = Math.max(0, S.volleyPose - dt); S.armsFlash = Math.max(0, (S.armsFlash || 0) - dt); S.pipT = Math.max(0, S.pipT - dt);
+  S.tacticCd = Math.max(0, (S.tacticCd || 0) - dt); S.burstSkillCd = Math.max(0, (S.burstSkillCd || 0) - dt);
+  if (S.skillBtnFlash) { S.skillBtnFlash.age += dt; if (S.skillBtnFlash.age >= .4) S.skillBtnFlash = null; }
+  S.peakTroops = Math.max(S.peakTroops || 0, S.troops);
   for (const k in S.slots) S.slots[k].flash = Math.max(0, S.slots[k].flash - dt);
   if (S.seal) { S.seal.t += dt; if (S.seal.t > S.seal.life) S.seal = null; }
   toastStep(dt);
@@ -334,7 +388,7 @@ function heroPhase() {
 function heroAttack(dt) {
   if (S.show > 0) return;
   const W=WEAPONS[S.weapon],family=W.family,T=S.tier,D=TIER_DMG[T-1]*(1+((options.lineup.weaponLevels[S.weapon]||1)-1)*TUNING.weaponLevelDamage)*(resonance(S.weapon).state==='pact'?1.5:resonance(S.weapon).state==='on'?1.25:1);
-  const prev = S.atkT; S.atkT += dt*S.growthStats.speed*S.momentumStats.speed;if(S.weapon==='jiguannu'&&prev===0)sound('load',{source:'hero',weaponId:S.weapon,attackId:'hero:'+S.atkN});
+  const prev = S.atkT; S.atkT += dt*S.growthStats.speed*S.momentumStats.speed*(S.t<(S.skillHasteUntil||0)?1.18:1);if(S.weapon==='jiguannu'&&prev===0)sound('load',{source:'hero',weaponId:S.weapon,attackId:'hero:'+S.atkN});
   const rel0 = W.wind;
   const crossed = t => prev < t && S.atkT >= t;
   const x = S.heroX;
@@ -420,7 +474,7 @@ function companionsAttack(dt) {
 }
 // 部曲齐射：士兵真的放箭（箭矢是实体，命中才生效）；军械箱改变的是部曲的武装，与主将兵器无关
 function troopVolley(dt) {
-  S.volleyT -= dt*S.growthStats.speed*S.momentumStats.speed;
+  S.volleyT -= dt*S.growthStats.speed*S.momentumStats.speed*(S.t<(S.skillHasteUntil||0)?1.18:1);
   const A = ARMS[S.arms];
   if (S.volleyT <= 0) { S.volleyT = 1.6; S.burstLeft = A.burst; S.burstT = 0; S.volleyPose = .5; S.stats.volleys++; }
   if (S.burstLeft > 0) {
@@ -466,6 +520,16 @@ function wave(o) {if(activeSource.startsWith('companion:')){const ci=S.companion
  if(activeSource==='hero'&&!o.growthPassive&&S.atkN%3===2&&S.growthStats.effects.includes('blade')&&S.passiveAttacks.blade!==S.atkN){S.passiveAttacks.blade=S.atkN;for(const side of [-1,1])wave({k:'g_wave_huaji',x:S.heroX+side*.1,z:.5,speed:38,range:28,hw:.24,pierce:4,dmg:o.dmg*.45,h:.42,wide:1.3,vx:side*.35,color:'#BDE8EC',growthPassive:true,growthScaled:true});record('passive','blade','team',1);}
 }
 function fx(k, x, z, h, life, extra = {}) { S.fx.push({k, x, z, h, life, t: 0,eventId:runId+':visual:'+ ++visualEventId, ...extra}); }
+function pushSpark(x, z, color, crit, seed) {
+  if (!S.sparks) S.sparks = [];
+  if (S.sparks.length >= 12) S.sparks.shift();
+  S.sparks.push({x, z, age: 0, life: crit ? .34 : .22, color: color || '#FFE0A3', crit: !!crit, seed: Number.isFinite(seed) ? seed : 1});
+}
+function triggerCinema(o) {
+  const prio = o.priority ?? 1;
+  if (S.cinema && (S.cinema.priority ?? 1) > prio && S.cinema.age < S.cinema.life * .75) return;
+  S.cinema = {kind: o.kind || 'burst', title: o.title || '', subtitle: o.subtitle || '', portraitKey: o.portraitKey || null, accentColor: o.accentColor || '#F7B94B', age: 0, life: o.life || 1.6, priority: prio};
+}
 // The swept hit rectangle must intersect both axes during the same part of the
 // step. Use the original segment for interpolation, clipping only its time to
 // the remaining range; stretching X over a shortened Z creates phantom hits.
@@ -522,9 +586,10 @@ function impact(w,target,actual,x,z){
 function bossDamage(dmg, x, w) {
   const b = S.boss; const mul = b.phase === 'rec' ? 2 : 1;
   const actual=Math.min(b.hp,dmg*mul*BOSS_DMG*S.momentumStats.damage);b.hp-=actual;
-  const phases=CHAPTERS[options.chapter].bossPhases||1,phase=Math.min(phases-1,Math.floor((1-b.hp/b.max)*phases));if(b.hp>0&&phase>(b.campaignPhase||0)){b.campaignPhase=phase;b.phase='reposition';b.pt=0;b.phaseOpening=true;b.attackPattern=null;b.telegraph=null;director.active=director.active.filter(t=>t.released);for(const e of S.ents){if(e.phase==='warn'&&!e.telegraph?.released){e.phase='idle';e.pt=0;e.telegraph=null;}}record('boss-phase',b.person,'team',phase+1);toast('敌将换阵 · 第'+(phase+1)+'阶段','gold');}if(actual<=0)return;impact(w,b.person,actual,x,b.z);b.hit=.08;
+  const phases=CHAPTERS[options.chapter].bossPhases||1,phase=Math.min(phases-1,Math.floor((1-b.hp/b.max)*phases));if(b.hp>0&&phase>(b.campaignPhase||0)){b.campaignPhase=phase;b.phase='reposition';b.pt=0;b.phaseOpening=true;b.attackPattern=null;b.telegraph=null;director.active=director.active.filter(t=>t.released);for(const e of S.ents){if(e.phase==='warn'&&!e.telegraph?.released){e.phase='idle';e.pt=0;e.telegraph=null;}}const escorts=isFortressChapter(options.chapter)?4:2;for(let gi=0;gi<escorts;gi++){const side=gi%2?1:-1;spawnBossGuard(side*(.48+Math.floor(gi/2)*.2),S.dist+b.z-1.2-Math.floor(gi/2)*.8,'boss:'+b.person+':phase:'+phase);}record('boss-phase',b.person,'team',phase+1);toast('敌将换阵 · 第'+(phase+1)+'阶段','gold');triggerCinema({kind:'boss',priority:3,title:b.name+' · 换阵',subtitle:'进入第 '+(phase+1)+' 阶段攻势',portraitKey:pick('c20_portrait_'+b.person,'g_portrait_'+b.person),accentColor:'#E85B48',life:1.5});}if(actual<=0)return;impact(w,b.person,actual,x,b.z);b.hit=.08;
   if (mul > 1 && dmg >= 2) b.bigHit = .22; // 收势中挨重击：切受创帧
   fx('f2_hitFlash', x * .5, b.z - .2, .28 * mul, .16);
+  pushSpark(x * .5, b.z - .2, mul > 1 ? '#FFD87A' : '#FF9A68', mul > 1, S.t * 19 + actual);
   if(mul>1){const source=w?.source||'troop',group=S.fx.find(f=>f.k==='crit'&&f.source===source&&f.t<.25);if(group)group.v+=actual;else S.fx.push({k:'crit',source,x:x*.4,z:b.z,life:.55,t:0,v:actual});}
   if(w?.source==='hero'&&!w.growthPassive){rewardMomentum('boss-hit');growthOnHit({id:'boss',x:0,d:S.dist+b.z},w);}
   // 靠旗：每失 25% 血断一面，断旗从背后飘落
@@ -542,6 +607,7 @@ function hitEnt(e, dmg, w) {
   if(e.type==='enemy'&&e.hp>0&&w?.control){e.slow=.65;e.d+=1;record('control','zhenjun',e.id,.65);}
   const z = e.d - S.dist;
   fx('f2_hitFlash', e.x, z, e.type === 'crate' ? .3 : .22, .16);
+  pushSpark(e.x, z, w?.color || WEAPONS[S.weapon]?.color || '#FFE0A3', e.hp <= 0, (e.id || 1) * 1.7 + S.t * 13);
   if ((e.type === 'enemy'||e.type==='officer') && e.hp <= 0 && !e.dead) { e.dead = .01; rewardMomentum(e.type==='officer'?'officer':'kill'); e.fallDir = e.x < S.heroX ? -1 : 1;
     if(e.type==='enemy'){const group=S.fx.find(f=>f.k==='defeat-count'&&S.t-f.at<.20&&Math.abs(f.x-e.x)<.65&&Math.abs(f.d-e.d)<4);if(group){group.n++;group.t=0;group.at=S.t;}else fx('defeat-count',e.x,z,.2,.60,{n:1,d:e.d,at:S.t});record('enemy-defeated',w?.source||'troop',e.id,1,{enemyKind:e.enemyKind,waveId:e.waveId});}
     if(e.type==='officer'){S.defeatedOfficerIds.push(e.person);e.phase='defeated';record('officer-defeated',w?.source||'troop',e.person,1);logEv('officer',PEOPLE[e.person]+' 交锋败北');toast(PEOPLE[e.person]+' · 交锋败北，胜后归队','gold');} }
@@ -551,7 +617,20 @@ function hitEnt(e, dmg, w) {
 function rewardMomentum(event){
  if(S.ended)return;
  const burst=earnMomentum(S.momentum,event,S.t);S.momentumStats=momentumView(S.momentum,S.t);
- if(burst){record('momentum','team','team',S.momentum.bursts);toast('破阵！威力 +18% · 攻速 +12%','gold');fx('growth-power',S.heroX,0,.6,.8,{points:[{x:S.heroX,d:S.dist}]});logEv('crate','战意蓄满 · 破阵');}
+ if(S.momentumStats.combo<10)S.lastStreakCallout=0;
+ if(burst){
+  record('momentum','team','team',S.momentum.bursts);toast('破阵！威力 +18% · 攻速 +12%','gold');fx('growth-power',S.heroX,0,.6,.8,{points:[{x:S.heroX,d:S.dist}]});logEv('crate','战意蓄满 · 破阵');
+  S.shake=Math.max(S.shake,.18);
+  triggerCinema({kind:'burst',priority:3,title:'破阵爆发',subtitle:'威力 +18% · 攻速 +12%',accentColor:'#F7B94B',life:1.7});
+ }else{
+  const c=S.momentumStats.combo;
+  const tier=c>=50?50:c>=30?30:c>=20?20:c>=10?10:0;
+  if(tier>(S.lastStreakCallout||0)){
+   S.lastStreakCallout=tier;
+   const title=tier===50?'五十连破 · 一将成军':tier===30?'三十连破 · 万夫莫敌':tier===20?'二十连破 · 锐不可当':'十连破 · 势如破竹';
+   triggerCinema({kind:'streak',priority:1,title,subtitle:'连破势盛 · 战意持续攀升',accentColor:'#F4C96B',life:1.35});
+  }
+ }
 }
 function growthNotice(info,x=S.heroX,z=0){
  rewardMomentum('pickup');
@@ -584,7 +663,25 @@ function gainGeneral(id,x,z){
  S.companions.push({id,dx:S.companions.length>=2?0:S.companions.length?-.34:.34,t:1.3,pose:0,fired:true,trial:true});
  const paired=resonance(S.weapon).state==='on'&&WEAPONS[S.weapon].owner===id;
  growthNotice({title:PEOPLE[id]+' · 本局助阵',detail:paired?'神兵共鸣！主将伤害 +25%':'自动出招 · 搭配本主兵器，主将伤害 +25%',icon:pick('c20_portrait_'+id,'g_portrait_'+id),color:'#BEE8D4'},x,z);S.resFlash=1.2;
+ triggerCinema({kind:'support',priority:2,title:PEOPLE[id]+' · 助阵',subtitle:paired?'神兵共鸣 · 主将伤害 +25%':'本局协同出招',portraitKey:pick('c20_portrait_'+id,'g_portrait_'+id),accentColor:'#6CE0C6',life:1.6});
  record('general-trial',id,'team',1);
+}
+function nightAidStep(){
+ const aid=S.nightAid;
+ if(!aid||S.t>=aid.until||S.t<aid.next)return;
+ aid.next=S.t+.38;aid.volleys++;
+ const previous=activeSource;activeSource='night-aid';
+ for(let i=-2;i<=2;i++)wave({k:'g_wave_shemao',x:S.heroX+i*.16,z:.6,speed:36,range:38,hw:.18,pierce:12,dmg:8,h:.35,color:'#FFE5A4',growthPassive:true});
+ if(aid.style==='ward'||aid.volleys%3===1)wave({k:'f2_bladeWave',x:S.heroX,z:.6,speed:26,range:25,hw:.7,pierce:99,dmg:12,h:.6,wide:2.4,color:'#92F2ED',growthPassive:true});
+ activeSource=previous;
+}
+function gainNightAid(e){
+ e.claimed=true;e.open=.01;S.nightAid.until=S.t+8;S.nightAid.next=0;
+ S.stats.crates.nightAid=(S.stats.crates.nightAid||0)+1;
+ logEv('crate','烽火援护 · 神兵齐射 8 秒');
+ growthNotice({title:'烽火援护',detail:'8 秒连弩齐射 · 旋刃护阵',icon:pick('c20_icon_liannu','g_icon_liannu'),color:'#FFE5A4'},e.x,0);
+ triggerCinema({kind:'support',priority:2,title:'烽火神兵 · 驰援',subtitle:'守城战功化为行军援护 · 持续 8 秒',portraitKey:null,accentColor:'#FFE5A4',life:1.3});
+ nightAidStep();
 }
 function openCrate(e) {
   S.stats.crates[e.kind] = (S.stats.crates[e.kind] || 0) + 1;
@@ -621,7 +718,7 @@ function gainWeapon(k, x, z) {
   S.show = .55; fx('ring', S.heroX, 0, .5, .6);
   if (k === S.weapon) {
     if (S.tier >= TIER_MAX) { grow('power',null,x,z);S.chipFlash=.5;return; }
-    S.tier++; growthNotice({title:W.label+' · '+TIER_CN[S.tier]+'阶',detail:({duanji:'双短戟双段伤害增强',tiesuodao:'铁索横扫范围与伤害增强',goulianqiang:'钩镰破阵：伤害与穿透增强',dundao:'盾刀：伤害与穿透增强',yanlinggong:'穿杨重箭：单发威力增强',jiguannu:'爆裂矢：穿透与威力增强'})[k]||(WEAPONS[k].family==='spear'?(S.tier===3?'双重枪气 · 连续贯穿前排':'枪气贯穿 · 一击穿过两名敌兵'):WEAPONS[k].family==='guandao'?'刀光扩展 · 横扫更多敌兵':'连击强化 · 更多招式与更高伤害'),icon:resolveBattleWeaponPresentation(k).icon,color:W.color},x,z); S.pipFlash = S.tier - 1; S.pipT = .8; S.chipFlash = .8;
+    S.tier++; S.hapticPulse=(S.hapticPulse||0)+1; growthNotice({title:W.label+' · '+TIER_CN[S.tier]+'阶',detail:({duanji:'双短戟双段伤害增强',tiesuodao:'铁索横扫范围与伤害增强',goulianqiang:'钩镰破阵：伤害与穿透增强',dundao:'盾刀：伤害与穿透增强',yanlinggong:'穿杨重箭：单发威力增强',jiguannu:'爆裂矢：穿透与威力增强'})[k]||(WEAPONS[k].family==='spear'?(S.tier===3?'双重枪气 · 连续贯穿前排':'枪气贯穿 · 一击穿过两名敌兵'):WEAPONS[k].family==='guandao'?'刀光扩展 · 横扫更多敌兵':'连击强化 · 更多招式与更高伤害'),icon:resolveBattleWeaponPresentation(k).icon,color:W.color},x,z); S.pipFlash = S.tier - 1; S.pipT = .8; S.chipFlash = .8;
     toast('兵器匣 · ' + W.label + ' 升至' + TIER_CN[S.tier] + '阶', 'gold'); logEv('weapon', W.label + ' → ' + S.tier + ' 阶');
   } else {
     const from = WEAPONS[S.weapon].label;
@@ -643,14 +740,14 @@ function hostileStep(dt){
  for(const shot of S.hostileShots){if(shot.done)continue;const oldX=shot.x,oldZ=shot.z;shot.t=(shot.t||0)+dt;const u=Math.min(1,shot.t/shot.duration);shot.x=shot.origin.x+(shot.lockedTarget.x-shot.origin.x)*u;shot.z=shot.origin.z+(shot.lockedTarget.z-shot.origin.z)*u;
   if(shot.entity){if(shot.entity.dead){shot.done=true;continue;}shot.entity.x=shot.x;shot.entity.d=S.dist+shot.z;}
   const foot=sweptContact(oldX,oldZ,shot.x,shot.z,teamFeet(),shot.kind==='cavalry'?.16:.09);
-  if(foot&&!shot.hitDone){shot.hitDone=true;resolveEnemyHit(shot,foot);}
-  if(u>=1){shot.done=true;if(!shot.hitDone){trueDodge(shot.telegraph);const e=S.ents.find(e=>e.id===shot.sourceEnemyId);if(e)enemyEvent(e,'impact',{attackId:shot.attackId,actual:0,reason:'miss'});}if(shot.entity&&!shot.entity.dead){shot.entity.phase='exit';shot.entity.pt=0;}}
+  if(foot&&!shot.hitDone){shot.hitDone=true;if(shot.telegraph)shot.telegraph.teamContact=true;resolveEnemyHit(shot,foot);}
+  if(u>=1){shot.done=true;if(!shot.hitDone){finishProjectileDodge(shot.telegraph);const e=S.ents.find(e=>e.id===shot.sourceEnemyId);if(e)enemyEvent(e,'impact',{attackId:shot.attackId,actual:0,reason:'miss'});}if(shot.entity&&!shot.entity.dead){shot.entity.phase='exit';shot.entity.pt=0;}}
  }
  S.hostileShots=S.hostileShots.filter(s=>!s.done);
 }
 function drawHostileShots(){for(const shot of S.hostileShots){if(!['archer','mechanism'].includes(shot.kind))continue;const raw=proj(shot.x,shot.z),u=L.ppu*raw.s,p={...raw,y:raw.y-(shot.visualMuzzleHeight||0)*u*Math.max(0,1-(shot.t||0)/.15)};ctx.save();ctx.strokeStyle=shot.kind==='mechanism'?'#E79749':'#EEBD77';ctx.lineWidth=Math.max(2,(shot.kind==='mechanism'?5:3)*p.s);ctx.beginPath();ctx.moveTo(p.x,p.y-.2*u);ctx.lineTo(p.x,p.y+.1*u);ctx.stroke();ctx.fillStyle='#FFF0CB';ctx.beginPath();ctx.moveTo(p.x,p.y+.14*u);ctx.lineTo(p.x-4*p.s,p.y+.06*u);ctx.lineTo(p.x+4*p.s,p.y+.06*u);ctx.fill();ctx.restore();}}
 
-function moveSpeed(){return MOVE.vmax*(S.slots.ma.id==='chitu'?1.25:S.slots.ma.id==='jingfan'?1.15:1);}
+function moveSpeed(){return MOVE.vmax*(S.slots.ma.id==='chitu'?1.25:S.slots.ma.id==='jingfan'?1.15:1)*(S.t<(S.skillHasteUntil||0)?1.22:1);}
 function teamEnvelope(horizon=0){const current=teamFeet(),futureWalls=S.ents.filter(e=>e.type==='wall'&&e.d-S.dist<Math.max(0,S.speed)*horizon+.4&&e.d+e.len-S.dist>-.4),future=futureWalls.flatMap(e=>teamFeet(e.side)),feet=[...current,...future],bodyRadius=.11,halfWidth=Math.max(.18,...feet.map(q=>Math.abs(q.x-S.heroX)+bodyRadius));return {halfWidth,bodyRadius,current,future,horizon};}
 function teamHalf(){return teamEnvelope().halfWidth;}
 function movementBounds(horizon=2){const wall=S.ents.find(e=>e.type==='wall'&&e.d-S.dist<Math.max(0,S.speed)*horizon+.4&&e.d+e.len-S.dist>-.4);return wall?(wall.side>0?[-.68,-.42]:[.42,.68]):[-.68,.68];}
@@ -699,7 +796,23 @@ function showFriendlyLoss(actual,source,oldTroops,attribution){
 }
 function feedbackNow(){return S.t+(S.feedbackElapsed||0);}
 function friendlyLossPose(slot){return casualtySlotPose(S.casualties,slot,feedbackNow());}
-function trueDodge(t){if(!t?.wasThreatened||t.dodgeCounted)return;t.dodgeCounted=true;S.stats.dodged++;S.avoidances++;record('dodge',t.source,'team',1);if(Math.abs(S.heroX-(t.aimX??S.heroX))>.12&&S.t>=(S.dodgeToastReady||0)){toast('躲开了！','good');S.dodgeToastReady=S.t+3;}
+// One telegraph can release several bands or consecutive strikes. A shielded
+// contact still counts as contact, even when it causes no troop loss.
+function finishProjectileDodge(t){
+ if(!t||t.teamContact)return false;
+ if(S.waves.some(w=>w.boss&&w.telegraph===t&&!w.spent))return false;
+ if(S.hostileShots.some(shot=>shot.telegraph===t&&!shot.done))return false;
+ trueDodge(t);
+ return true;
+}
+function trueDodge(t){if(!t?.wasThreatened||t.dodgeCounted)return;t.dodgeCounted=true;S.stats.dodged++;S.avoidances++;record('dodge',t.source,'team',1);
+ const cdSaved=(S.tacticCd||0)>0||(S.burstSkillCd||0)>0;
+ if((S.tacticCd||0)>0)S.tacticCd=Math.max(0,S.tacticCd-1.5);
+ if((S.burstSkillCd||0)>0)S.burstSkillCd=Math.max(0,S.burstSkillCd-1.5);
+ if(Math.abs(S.heroX-(t.aimX??S.heroX))>.12||t.kind==='boss'){
+  fx('dodge-ring',S.heroX,0,.48,.42);
+  if(S.t>=(S.dodgeToastReady||0)){toast(cdSaved?'极限闪避 · 战技冷却 −1.5秒':'极限闪避！','good');S.dodgeToastReady=S.t+2.6;}
+ }
  if(S.slots.ma.id==='jingfan'&&S.t>=(S.jingfanReady||0)){restoreLoss(1,'jingfan',t.created-12);S.jingfanReady=S.t+10;}
  if(S.slots.dian.id==='yingbianbingshu'&&S.t>=(S.yingbianReady||0)){S.nextPierce=true;S.yingbianReady=S.t+8;}
  if(options.lineup.allies.includes('zhonghui')&&S.t>=(S.zhonghuiReady||0)){S.nextEliteBonus=true;S.zhonghuiReady=S.t+8;}
@@ -707,19 +820,26 @@ function trueDodge(t){if(!t?.wasThreatened||t.dodgeCounted)return;t.dodgeCounted
 function readableEnemy(e,z){const p=proj(e.x,z),height=(e.enemyKind==='cavalry'?.60:.42)*L.ppu*p.s;return z>-.5&&z<=36&&height>=12&&p.y>L.hudBottom+height*.25&&p.x>=8&&p.x<L.W-8;}
 function enemySelfSpeed(e){const p=ENEMY_PROFILES[e.enemyKind||'light'];return (e.enemyKind==='light'?combatTuningFor(options.chapter).lightSpeed:p.speed)*(e.slow>0?.5:1);}
 function enemyTravelSpeed(e){const melee=['light','guard','shield','banner'].includes(e.enemyKind||'light');if(e.charge&&!e.charge.done)return 0;return melee||e.phase==='approach'||e.phase==='exit'?(e.phase==='exit'?Math.max(2,enemySelfSpeed(e)):enemySelfSpeed(e)):0;}
-function threatStep(e,dt){
+function threatStep(e,dt,companionFeet){
  const kind=e.enemyKind||'light',p=ENEMY_PROFILES[kind];e.enemyKind=kind;e.hitT=Math.max(0,(e.hitT||0)-dt);e.slow=Math.max(0,(e.slow||0)-dt);
  if(e.dead){e.dead+=dt;director.cancel('enemy:'+e.id);return;}
  e.pt=(e.pt||0)+dt;e.phase=e.phase||'approach';
  const melee=['light','guard','shield','banner'].includes(kind),selfSpeed=enemySelfSpeed(e),warning=difficulty.minimumTelegraph+(kind==='cavalry'?.35:0);
- // World distance belongs to the enemy. An attack budget never gives it the
- // camera's march speed. Foot soldiers advance; bows/engines plant to fire.
- const moving=melee||e.phase==='approach'||e.phase==='exit';
+ // World distance belongs to the enemy. Hold authored station behind the horizon until visible.
+ const inHorizon=(e.d-S.dist)<=40||e.phase!=='approach';
+ const moving=(melee||e.phase==='approach'||e.phase==='exit')&&inHorizon;
  if(moving&&!(e.charge&&!e.charge.done))e.d-=dt*(e.phase==='exit'?Math.max(2,selfSpeed):selfSpeed);
  e.moving=moving&&!(e.charge&&!e.charge.done);if(e.moving||e.charge&&!e.charge.done)e.walk=(e.walk||0)+dt*(kind==='cavalry'&&e.phase==='strike'?7:3.8);
  let z=e.d-S.dist;
  if(!e.visibleAt&&readableEnemy(e,z)){e.visibleAt=S.t;enemyEvent(e,'visible');}
- const reach=kind==='light'||kind==='banner'?.8:1.15,front=teamFeet().filter(q=>Math.abs(q.x-e.x)<p.width+.11).reduce((v,q)=>Math.max(v,q.z),0),contactZ=front+reach*.35;
+ const reach=kind==='light'||kind==='banner'?.8:1.15;
+ // The hero stands at depth zero and every soldier marches behind the hero.
+ // Only companions can extend melee approach distance beyond the front line.
+ let front=0;
+ if(melee&&(e.phase==='approach'||e.phase==='idle')){
+  for(const foot of companionFeet)if(Math.abs(foot.x-e.x)<p.width+.11)front=Math.max(front,foot.z);
+ }
+ const contactZ=front+reach*.35;
  const closing=Math.max(0,S.speed)+(melee?selfSpeed:0),acquireZ=melee?contactZ+closing*(warning+.30):kind==='archer'?32:22;
  if(e.phase==='approach'&&e.visibleAt&&z>-.2&&z<=acquireZ){e.phase='idle';e.pt=0;enemyEvent(e,'acquired');}
  if(e.phase==='idle'){
@@ -780,13 +900,16 @@ function supportStep(dt) {
 // ───────────────────────── 实体更新 ─────────────────────────
 // 门：数字不会在未结算前消失；结算那一刻数字飞向兵力牌（claim），未入门的一侧淡出（miss）。连续 +1 门各自独立结算。
 function updateEnts(dt) {
+  const companionFeet=S.companions.length?companionSlots(S.heroX,S.companions.length,wallAt(S.ents,S.dist)?.side||0):[];
   for (const e of S.ents) {
     const z = e.d - S.dist;
+    if(e.type==='crate'&&e.kind==='nightAid'&&!e.claimed&&Math.abs(z)<.65&&Math.abs(S.heroX-e.x)<.42)gainNightAid(e);
     if(e.type==='cameo'&&!e.announced&&z<28){e.announced=true;const name=PEOPLE[e.person]||({xing:'邢道荣',chen:'陈应',yang:'杨龄'}[e.person]);toast(name+(e.person==='lubu'?'率亲兵观阵 · 此役不交手':' · 荆州旧将观阵'),'info');logEv('cameo',name+'观阵');}
     if(e.type==='officer')officerStep(e,dt);
-    if (e.type === 'enemy') threatStep(e,dt);
+    if (e.type === 'enemy') threatStep(e,dt,companionFeet);
     if(e.type==='crate'&&e.pendingWeapon&&z<=0){if(Math.abs(S.heroX-e.x)<.32)gainWeapon(e.gives,e.x,z);e.pendingWeapon=false;}
     if (e.type === 'crate') { e.hitT = Math.max(0, e.hitT - dt); if (e.open) e.open += dt; }
+    if (e.type === 'gate' && e.flip > 0) e.flip = Math.max(0, e.flip - dt);
     if (e.type === 'gate' && !e.passed && z <= 0) {
       e.passed = true;
       const inside = Math.abs(S.heroX - e.x) < .46;
@@ -846,7 +969,7 @@ function bossStep(dt) {
     next('spent');director.cancel('boss:'+b.person);
     toast(b.name+' 力竭','gold'); logEv('boss', '力竭');
   }
-  if (b.phase === 'idle' && b.pt > BOSS_T.idle) {
+  if (b.phase === 'idle' && b.pt > (isFortressChapter(options.chapter) ? 1.45 : BOSS_T.idle)) {
     const side=S.heroX<-.15?-1:S.heroX>.15?1:0;
     const width=['thrust','overhead','charge','arrows'].includes(style)?.14:['short','double'].includes(style)?.20:.25;
     // A central double band traps both clamped companion wings. Aim its phase-opening cut to one side while still covering the hero.
@@ -856,7 +979,7 @@ function bossStep(dt) {
     b.phaseOpening=false;b.attackPattern={...pattern};b.telegraph=telegraph;b.bands=telegraph.bands;b.band=b.bands[0];next('warn');sound('warn',{source:'enemy:'+b.person});b.cycleN++;S.stats.bossStrikes++;logEv('boss','预警 '+side);
   } else if (b.phase === 'warn' && (b.telegraph?S.t>=b.telegraph.execute:b.pt>pattern.warn)) {
     next('strike');if(b.telegraph)b.telegraph.released=true;sound('release',{source:'enemy:'+b.person,weaponId:actorWeapon('enemy:'+b.person)});
-    if(['arrows','fan'].includes(style)){const attackId=b.telegraph.id;for(const [i,band] of (b.bands||[b.band]).entries()){const origin={x:0,z:b.z-.6},lockedTarget={x:(band[0]+band[1])/2,z:-.3},duration=(origin.z-lockedTarget.z)/54;S.hostileShots.push({source:attackId,sourceEnemyId:'boss:'+b.person,waveId:'boss',attackId,subAttackId:i,kind:'archer',x:origin.x,z:origin.z,origin,lockedTarget,releaseAt:S.t,impactAt:S.t+duration,duration,t:0,speed:54,damage:pattern.damage,telegraph:b.telegraph,done:false});}b.telegraph.released=true;}else for(const band of b.bands||[b.band])for(let n=0;n<(['double','short'].includes(pattern.style)?2:1);n++)S.waves.push({boss:true,attackId:b.telegraph?.id||'boss:'+b.person+':'+b.cycleN,telegraph:b.telegraph,subAttackId:n,band:[...band],damage:pattern.damage,k:pattern.style==='sides'?'g_wave_shemao':pattern.style==='fire'?'g_wave_guandao':'g_wave_huaji',x:(band[0]+band[1])/2,z:b.z-.6+n*9,z0:b.z,prevZ:b.z,speed:-pattern.speed,t:0,hits:new Set(),x0:0,alpha:1,hw:(band[1]-band[0])/2,h:.5,wide:(band[1]-band[0])*1.4,range:99,dmg:0,pierce:0});
+    if(['arrows','fan'].includes(style)){const attackId=b.telegraph.id;for(const [i,band] of (b.bands||[b.band]).entries()){const origin={x:0,z:b.z-.6},lockedTarget={x:(band[0]+band[1])/2,z:-2.2},duration=(origin.z-lockedTarget.z)/54;S.hostileShots.push({source:attackId,sourceEnemyId:'boss:'+b.person,waveId:'boss',attackId,subAttackId:i,kind:'archer',x:origin.x,z:origin.z,origin,lockedTarget,releaseAt:S.t,impactAt:S.t+duration,duration,t:0,speed:54,damage:pattern.damage,telegraph:b.telegraph,done:false});}b.telegraph.released=true;}else for(const band of b.bands||[b.band])for(let n=0;n<(['double','short'].includes(pattern.style)?2:1);n++)S.waves.push({boss:true,attackId:b.telegraph?.id||'boss:'+b.person+':'+b.cycleN,telegraph:b.telegraph,subAttackId:n,band:[...band],damage:pattern.damage,k:pattern.style==='sides'?'g_wave_shemao':pattern.style==='fire'?'g_wave_guandao':'g_wave_huaji',x:(band[0]+band[1])/2,z:b.z-.6+n*9,z0:b.z,prevZ:b.z,speed:-pattern.speed,t:0,hits:new Set(),x0:0,alpha:1,hw:(band[1]-band[0])/2,h:.5,wide:(band[1]-band[0])*1.4,range:99,dmg:0,pierce:0});
     // Telegraph alone does not generate an impact shake.
   } else if (b.phase === 'strike' && b.pt > BOSS_T.strike) next('rec');
   else if (b.phase === 'rec' && b.pt > (base.recovery||BOSS_T.rec)) next('reposition');
@@ -866,13 +989,55 @@ function bossStep(dt) {
     b.flagFx.push({i: -1, t: 0, white: true});
     const relation=({降:'已收服',访:'寻访达成',盟:'结盟达成',胜:'已击败'})[S.seal.ch];toast(b.name+' · '+relation,'gold');logEv('boss',relation);
   }
-  // 敌将刀气（向主将）；判定在刀气到达主将深度的一帧
-  for (const w of S.waves) if (w.boss) {
-    if (!w.hitDone) {
-      const band=w.band||b.band,feet=teamFeet().filter(q=>q.z>=-.4&&q.z<=Math.max(w.prevZ??w.z,w.z)+.36&&q.z>=Math.min(w.prevZ??w.z,w.z)-.36);let inBand=feet.some(q=>q.x>band[0]&&q.x<band[1]);if(!inBand&&w.z>-.4)continue;
-      w.hitDone = true; w.spent = true;if(inBand&&S.slots.ma.id==="dilu"&&S.t>=(S.mountReady||0)){const edge=Math.min(Math.abs(S.heroX-band[0]),Math.abs(S.heroX-band[1]));if(edge<=.15){S.heroX=S.targetX=Math.max(-.82,Math.min(.82,Math.abs(S.heroX-band[0])<Math.abs(S.heroX-band[1])?band[0]-.16:band[1]+.16));inBand=S.heroX>band[0]-.05&&S.heroX<band[1]+.05;if(!inBand){S.mountReady=S.t+15;record("treasure","dilu","team",1);}}}
-      if (inBand) { const actual=applyLoss(w.damage||10,w.attackId+':'+(w.subAttackId||0),'boss',{attackId:w.attackId,subAttackId:w.subAttackId||0,bossId:b.person});if(actual>0){S.stats.hitTaken++;S.redFlash=.8;S.shake=1;toast('中招 · 兵力 -'+actual,'bad');logEv('boss','中招 -'+actual);} }
-      else {trueDodge(w.telegraph);logEv('boss','闪开');}
+  // 敌将刀气（向主将与后排部曲方阵推进）；先后判定主将/随军与后排士兵
+  for (const w of S.waves) if (w.boss && !w.spent) {
+    const band = w.band || b.band;
+    const zHi = Math.max(w.prevZ ?? w.z, w.z) + .36, zLo = Math.min(w.prevZ ?? w.z, w.z) - .36;
+    const frontFeet = teamFeet().filter(q => q.role !== 'soldier');
+    const minFrontZ = Math.min(-.5, ...frontFeet.map(q => q.z - .45));
+    const maxFrontZ = Math.max(.5, ...frontFeet.map(q => q.z + .45));
+    if (!w.heroHitDone && zLo <= maxFrontZ && zHi >= minFrontZ) {
+      let inBand = frontFeet.some(q => q.x > band[0] && q.x < band[1] && zLo <= q.z + .15 && zHi >= q.z - .15);
+      if (inBand && S.slots.ma.id === 'dilu' && S.t >= (S.mountReady || 0)) {
+        const edge = Math.min(Math.abs(S.heroX - band[0]), Math.abs(S.heroX - band[1]));
+        if (edge <= .15) {
+          S.heroX = S.targetX = Math.max(-.82, Math.min(.82, Math.abs(S.heroX - band[0]) < Math.abs(S.heroX - band[1]) ? band[0] - .16 : band[1] + .16));
+          inBand = S.heroX > band[0] - .05 && S.heroX < band[1] + .05;
+          if (!inBand) { S.mountReady = S.t + 15; record('treasure', 'dilu', 'team', 1); }
+        }
+      }
+      if (inBand) {
+        w.heroHitDone = true; w.hitDone = true; w.spent = true;
+        if(w.telegraph)w.telegraph.teamContact=true;
+        const actual = applyLoss(w.damage || 10, w.attackId + ':' + (w.subAttackId || 0), 'boss', {attackId: w.attackId, subAttackId: w.subAttackId || 0, bossId: b.person});
+        if (actual > 0) { S.stats.hitTaken++; S.redFlash = .8; S.shake = 1; toast('中招 · 兵力 -' + actual, 'bad'); logEv('boss', '中招 -' + actual); }
+        continue;
+      } else if (w.z < minFrontZ) {
+        w.heroHitDone = true;
+      }
+    }
+    if (!w.soldiersHitDone && w.z <= -1.2) {
+      const soldiers = teamFeet().filter(q => q.role === 'soldier');
+      const hitSoldiers = soldiers.filter(q => q.x > band[0] - .04 && q.x < band[1] + .04);
+      w.soldiersHitDone = true;
+      if (hitSoldiers.length > 0) {
+        w.hitDone = true;
+        if(w.telegraph)w.telegraph.teamContact=true;
+        const baseDmg = w.damage || 8;
+        const ratio = Math.max(.35, hitSoldiers.length / Math.max(1, soldiers.length));
+        const soldierDmg = Math.max(2, Math.min(baseDmg, Math.ceil(baseDmg * ratio)));
+        const midX = hitSoldiers.reduce((s, q) => s + q.x, 0) / hitSoldiers.length;
+        const actual = applyLoss(soldierDmg, w.attackId + ':rear:' + (w.subAttackId || 0), 'boss', {attackId: w.attackId, subAttackId: w.subAttackId || 0, bossId: b.person, impactX: midX, impactZ: -1.8});
+        if (actual > 0) {
+          S.stats.hitTaken++; S.shake = Math.max(S.shake, .45); S.redFlash = Math.max(S.redFlash, .35);
+          pushSpark(midX, -1.8, '#FF9066', false, S.t * 17 + actual);
+          toast('侧翼受创 · 兵力 -' + actual, 'bad'); logEv('boss', '侧翼受创 -' + actual);
+        }
+      }
+    }
+    if (w.z < -4.2) {
+      w.spent = true;
+      if (!w.hitDone) { w.hitDone = true; if(finishProjectileDodge(w.telegraph))logEv('boss', '闪开'); }
     }
   }
   // 吕布亲兵（精兵，2 血）；收服时转身退走
@@ -892,7 +1057,25 @@ function toastStep(dt) {
 
 // ───────────────────────── 渲染 ─────────────────────────
 function drawBackdrop(){ctx.backdrop(L,S);}
-function drawGround(){ctx.ground(L,S);}
+function addRectPath(x, y, w, h) {
+  ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath();
+}
+function drawGround(){
+  ctx.ground(L,S);
+  const {W,H,P0}=L,edge=W*.095;
+  const hazeH=Math.min(64,L.Z1[1]-P0);
+  const fog=ctx.createLinearGradient(0,P0-8,0,P0-8+hazeH);
+  fog.bands=8;
+  fog.addColorStop(0,'rgba(255,227,177,.18)');fog.addColorStop(1,'rgba(255,227,177,0)');
+  ctx.fillStyle=fog;ctx.fillRect(0,P0-8,W,hazeH);
+  for(let i=0;i<4;i++){
+    ctx.fillStyle=`rgba(31,27,29,${.09*(1-i/4)**2})`;
+    ctx.beginPath();
+    addRectPath(i*edge/4,P0,edge/4,H-P0);
+    addRectPath(W-(i+1)*edge/4,P0,edge/4,H-P0);
+    ctx.fill();
+  }
+}
 function shadow(x, y, w) {
   if(ctx.drawShadow){ctx.drawShadow(x,y,w);return;}
   ctx.save(); ctx.fillStyle = 'rgba(30,22,10,.28)'; ctx.beginPath(); ctx.ellipse(x, y, w / 2, w * .16, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
@@ -1002,6 +1185,16 @@ function drawGate(e, z) {
     rect = {x: pc.x - bw / 2, y: by, w: bw, h: Math.min(bf.r[3] * sc, bh * 1.25)};
     ctx.drawImage(IMG[bf.s], bf.r[0], bf.r[1], bf.r[2], bf.r[3], rect.x, rect.y, rect.w, rect.h);
   }
+  if(kind!=='zero'){
+    const x=pl.x+.08*u,y=by,w=pr.x-pl.x-.16*u,h=Math.max(1,pc.y-y);
+    ctx.fillStyle=kind==='plus'?'rgba(66,219,174,.26)':'rgba(255,69,50,.38)';
+    ctx.fillRect(x,y,w,h);
+    ctx.strokeStyle=e.flip>0?'#FFF3BA':kind==='plus'?'#58D6B8':'#FF5A45';ctx.lineWidth=e.flip>0?Math.max(1.5,3*s):Math.max(1,2*s);
+    ctx.strokeRect(x,y,w,h);
+    if(kind==='plus'){
+      ctx.fillStyle='#FFE6A6';ctx.fillRect(x+w*.12,y,w*.76,Math.max(1,1.5*s));
+    }
+  }
   if (beam) { const f = M.frames[beam]; const bwid = .98 * u; const bh2 = f.r[3] * bwid / f.r[2]; ctx.drawImage(IMG[f.s], ...f.r, pc.x - bwid / 2, pc.y - H - bh2 * .35, bwid, bh2); }
   drawFrame(post, pl.x, pl.y, H * 1.02); drawFrame(post, pr.x, pr.y, H * 1.02);
   ctx.restore();
@@ -1020,10 +1213,14 @@ function drawGateLabel(l) {
   const str = l.val > 0 ? '+' + l.val : l.val < 0 ? '−' + (-l.val) : '0';
   let x = l.x, y = l.y, a = 1, sc = 1;
   if (!e.passed) {
+    if (e.flip > 0 && !L.reducedMotion) sc *= 1 + (e.flip / .15) * .28;
     const dockY = (S.troopY ?? L.heroY) - 15 - 8 - size / 2 - (sub ? 18 : 0);
     if (y > dockY) { y = dockY; GATE_STAT.docked++; }
     const slot=e.x<0?0:1;const peers=LABELS.filter(q=>q.kind==='gate'&&!q.e.passed&&(q.e.x<0?0:1)===slot&&q.z<l.z);y-=Math.min(3,peers.length)*34;
-    x=Math.max(68,Math.min(L.W-40,x));panel(x-28,y-17,56,34,{fill:l.val<0?'rgba(88,25,22,.94)':'rgba(20,47,75,.94)'});
+    x=Math.max(68,Math.min(L.W-40,x));panel(x-28,y-17,56,34,{
+      fill:l.val<0?'rgba(87,20,16,.96)':l.val>0?'rgba(12,64,62,.96)':'rgba(20,47,75,.94)',
+      stroke:l.val<0?'#FF5A45':l.val>0?'#58D6B8':undefined
+    });
     e.lx = x; e.ly = y; e.lu = l.u; e.lw = l.rect.w;
   } else if (e.claim) {
     const k = Math.min(1, e.claim / .35), q = k * k;
@@ -1041,8 +1238,9 @@ function drawGateLabel(l) {
 }
 
 // —— 门箱 ——（造型区分：粮车 / 兵器匣 / 军械箱 / 宝匣；名牌写明开出什么）
-const CRATE = {grain: ['g_grainCart', 'boxTroops', '粮车', .46], weapon: ['g_weaponCase', 'boxEquipment', '兵器匣', .36], arms: ['g_arrowCrate', 'boxChain', '军械箱', .44], treasure: ['g_treasureBox', 'boxCompanion', '宝匣', .34], general:['g_treasureBox','boxCompanion','援将匣',.40],power:['g_weaponCase','boxEquipment','破军宝箱',.38],guard:['g_treasureBox','boxCompanion','护阵宝箱',.38],haste:['g_arrowCrate','boxChain','疾风宝箱',.38]};
+const CRATE = {nightAid:['g_treasureBox','boxCompanion','烽火援护匣',.48],grain: ['g_grainCart', 'boxTroops', '粮车', .46], weapon: ['g_weaponCase', 'boxEquipment', '兵器匣', .36], arms: ['g_arrowCrate', 'boxChain', '军械箱', .44], treasure: ['g_treasureBox', 'boxCompanion', '宝匣', .34], general:['g_treasureBox','boxCompanion','援将匣',.40],power:['g_weaponCase','boxEquipment','破军宝箱',.38],guard:['g_treasureBox','boxCompanion','护阵宝箱',.38],haste:['g_arrowCrate','boxChain','疾风宝箱',.38]};
 function crateContent(e) {
+  if(e.kind==='nightAid')return {icon:pick('c20_icon_liannu','g_icon_liannu'),str:'同路拾取 · 神兵援护 8 秒'};
   if(e.kind==='general')return {icon:pick('c20_portrait_'+e.gives,'g_portrait_'+e.gives),str:PEOPLE[e.gives]+'助阵'};
   if(['power','guard','haste'].includes(e.kind))return {icon:null,str:({power:'全军伤害 +12%',guard:'护盾 +1 · 每10秒恢复',haste:'全军攻速 +6%'})[e.kind]};
   if (e.kind === 'weapon') return {icon: (has('c20_icon_'+e.gives)?'c20_icon_':'g_icon_') + e.gives, str: e.upgrade||e.gives === S.weapon ? S.tier>=3?'伤害 +12%':'兵器升阶' : WEAPONS[e.gives].label};
@@ -1059,10 +1257,11 @@ function drawCrate(e, z) {
   shadow(p.x, p.y, .42 * u);
   const jig = e.hitT > 0 ? Math.sin(e.hitT * 90) * 2 : 0;
   ctx.save(); if (e.open) ctx.globalAlpha = Math.max(0, 1 - Math.max(0, e.open - .5) * 1.5);
-  const r = drawFrame(k, p.x + jig, p.y, hh * u);
+  const r = drawFrame(k, p.x + jig, p.y, hh * u,e.kind==='nightAid'?{tint:'#FFE1A0'}:{});
+  if(e.kind==='nightAid'&&!e.claimed)drawFrame(pick('c20_icon_liannu','g_icon_liannu'),p.x,p.y-.7*u,.28*u,{center:true,tint:'#FFE5A4'});
   if (e.hitT > 0 && r) { ctx.globalAlpha = e.hitT * 4; drawFrame(k, p.x + jig, p.y, hh * u, {tint: '#fff', comp: 'lighter'}); }
   ctx.restore();
-  if (e.open && e.open < .5 && r) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - e.open * 2; const g = ctx.createRadialGradient(p.x, r.y + r.h * .4, 2, p.x, r.y + r.h * .4, r.w * .8); g.addColorStop(0, 'rgba(255,230,166,.9)'); g.addColorStop(1, 'rgba(255,230,166,0)'); ctx.fillStyle = g; ctx.fillRect(p.x - r.w, r.y - r.h * .4, r.w * 2, r.h * 1.6); ctx.restore(); }
+  if (e.open && e.open < .5 && r) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - e.open * 2; const g = ctx.createRadialGradient(p.x, r.y + r.h * .4, 2, p.x, r.y + r.h * .4, r.w * .8); g.bands = 8; g.addColorStop(0, 'rgba(255,230,166,.9)'); g.addColorStop(1, 'rgba(255,230,166,0)'); ctx.fillStyle = g; ctx.fillRect(p.x - r.w, r.y - r.h * .4, r.w * 2, r.h * 1.6); ctx.restore(); }
   if (!e.open && r) LABELS.push({kind: 'crate', zone: zoneOf(r.y - 12), x: p.x, y: r.y - 6, e, name, u});
 }
 function drawCrateLabel(l){
@@ -1243,22 +1442,65 @@ function friendlyArrowSlots(){
 }
 function drawArrows() {
   drawnArmyArrows=0;
+  const burst=S.momentumStats.active,items=[];
   for (const a of S.arrows) {
     if(a.done)continue;
     const trails=a.visuals||[{sx:a.sx,sz:a.sz,slotIndex:0,delay:0,height:.22}];
     for(const v of trails){
      const p0=volleyPoint(a,v),p1=volleyPoint(a,v,Math.min(a.dur-.0001,a.t+.018));if(!p0||!p1)continue;
-     const p=proj(p0.x,p0.z),q=proj(p1.x,p1.z),A={x:p.x,y:p.y-p0.h*L.ppu*p.s},B={x:q.x,y:q.y-p1.h*L.ppu*q.s};
-     if(A.y<L.P0||A.y>L.H||A.x<-10||A.x>L.W+10)continue;
+     const p=proj(p0.x,p0.z),q=proj(p1.x,p1.z),ax=p.x,ay=p.y-p0.h*L.ppu*p.s,bx=q.x,by=q.y-p1.h*L.ppu*q.s;
+     if(ay<L.P0||ay>L.H||ax<-10||ax>L.W+10)continue;
      drawnArmyArrows++;
-     const ang=Math.atan2(B.y-A.y,B.x-A.x),len=Math.max(6,13*p.s);
-     ctx.save();ctx.translate(A.x,A.y);ctx.rotate(ang);ctx.globalAlpha=.93;
-     if(a.arms!=='bow'){ctx.strokeStyle=a.arms==='fire'?'rgba(255,173,62,.55)':'rgba(205,224,234,.32)';ctx.lineWidth=Math.max(1,2*p.s);ctx.beginPath();ctx.moveTo(-len*1.3,0);ctx.lineTo(len*.3,0);ctx.stroke();}
-     ctx.strokeStyle='#342414';ctx.lineWidth=Math.max(1,1.6*p.s);ctx.beginPath();ctx.moveTo(-len*.5,0);ctx.lineTo(len*.5,0);ctx.stroke();
-     ctx.fillStyle=a.arms==='fire'?'#FFC471':'#ECF0E9';ctx.beginPath();ctx.moveTo(len*.5+2*p.s+1,0);ctx.lineTo(len*.5,-1.3*p.s-.5);ctx.lineTo(len*.5,1.3*p.s+.5);ctx.fill();
-     ctx.strokeStyle='#E6CD93';ctx.lineWidth=Math.max(1,1.3*p.s);ctx.beginPath();ctx.moveTo(-len*.55,-2*p.s);ctx.lineTo(-len*.3,0);ctx.lineTo(-len*.55,2*p.s);ctx.stroke();ctx.restore();
+     const dx=bx-ax,dy=by-ay,dist=Math.hypot(dx,dy)||1,ux=dx/dist,uy=dy/dist,nx=-uy,ny=ux;
+     const len=Math.max(6,13*p.s)*(burst?1.22:1);
+     items.push({ax,ay,ux,uy,nx,ny,len,s:p.s,arms:a.arms});
     }
   }
+  if(!items.length)return;
+  ctx.save();ctx.globalAlpha=.93;
+  const trailGroups={};
+  for(const it of items){
+    if(!burst&&it.arms==='bow')continue;
+    const style=burst?'rgba(255,216,129,.64)':it.arms==='fire'?'rgba(255,173,62,.55)':'rgba(205,224,234,.32)';
+    (trailGroups[style]||(trailGroups[style]=[])).push(it);
+  }
+  for(const style in trailGroups){
+    ctx.strokeStyle=style;ctx.lineWidth=1.8;ctx.beginPath();
+    for(const it of trailGroups[style]){
+      ctx.moveTo(it.ax-it.ux*it.len*1.3,it.ay-it.uy*it.len*1.3);
+      ctx.lineTo(it.ax+it.ux*it.len*.3,it.ay+it.uy*it.len*.3);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle='#342414';ctx.lineWidth=1.4;ctx.beginPath();
+  for(const it of items){
+    const hl=it.len*.5;
+    ctx.moveTo(it.ax-it.ux*hl,it.ay-it.uy*hl);
+    ctx.lineTo(it.ax+it.ux*hl,it.ay+it.uy*hl);
+  }
+  ctx.stroke();
+  for(const fire of [false,true]){
+    let started=false;
+    for(const it of items){
+      if((it.arms==='fire')!==fire)continue;
+      if(!started){ctx.fillStyle=fire?'#FFC471':'#ECF0E9';ctx.beginPath();started=true;}
+      const hl=it.len*.5,tip=hl+2*it.s+1,hw=1.3*it.s+.5;
+      ctx.moveTo(it.ax+it.ux*tip,it.ay+it.uy*tip);
+      ctx.lineTo(it.ax+it.ux*hl-it.nx*hw,it.ay+it.uy*hl-it.ny*hw);
+      ctx.lineTo(it.ax+it.ux*hl+it.nx*hw,it.ay+it.uy*hl+it.ny*hw);
+      ctx.closePath();
+    }
+    if(started)ctx.fill();
+  }
+  ctx.strokeStyle='#E6CD93';ctx.lineWidth=1.2;ctx.beginPath();
+  for(const it of items){
+    const b1=it.len*.55,b2=it.len*.3,fw=2*it.s;
+    ctx.moveTo(it.ax-it.ux*b1-it.nx*fw,it.ay-it.uy*b1-it.ny*fw);
+    ctx.lineTo(it.ax-it.ux*b2,it.ay-it.uy*b2);
+    ctx.lineTo(it.ax-it.ux*b1+it.nx*fw,it.ay-it.uy*b1+it.ny*fw);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 function queueFriendlyBodies(list) {
   const hx = S.heroX;
@@ -1311,7 +1553,8 @@ function queueFriendlyBodies(list) {
   // 骑乘图像使用逐姿态手部锚点；扬尘跟随真实横移。
   const mount = S.slots.ma.id;
   if (mount && moving) for (let i = 0; i < 3; i++) { const q = proj(hx-Math.sign(S.heroV)*(.06+i*.04),-.07-i*.06); ctx.save(); ctx.fillStyle = `rgba(190,160,110,${.28 - i * .07})`; ctx.beginPath(); ctx.ellipse(q.x, q.y - 3, (3+i*2)*q.s,(1.5+i*.5)*q.s, 0, 0, 7); ctx.fill(); ctx.restore(); }
-  ctx.save(); ctx.strokeStyle = mount ? 'rgba(242,165,122,.8)' : 'rgba(230,205,147,.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(p.x, p.y, .2 * L.ppu, .055 * L.ppu, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  const ringW=(mount?.24:.20)*L.ppu,ringH=.060*L.ppu;
+  drawHeroAura(ctx,{x:p.x,y:p.y,ringW,ringH,t:S.t,burst:!!S.momentumStats.active,resonanceState:resonance(S.weapon).state,heroV:S.heroV,tier:S.tier,haste:S.t<(S.skillHasteUntil||0),reducedMotion:L.reducedMotion});
   const bump=(S.bumped>0?Math.sin(S.bumped*60)*2:0)+(visualHurt?1.8:0);
   const H=(mounted?.60:BODY.hero)*L.ppu;
   options.renderProbe?.('hero');
@@ -1333,14 +1576,17 @@ function drawTroopLabel(l) {
   const placed=nearestLabelRect(wanted,blockers,{x:8,y:L.hudBottom+8,w:L.W-16,h:L.Z4[0]-L.hudBottom-16});
   const x=placed.x+aw+4+w/2,y=placed.y+16;
   S.troopX=x;S.troopY=y;
-  roundRect(x - w / 2, y - 15, w, 30, 5); ctx.fillStyle = 'rgba(21,36,58,.86)'; ctx.fill(); ctx.strokeStyle = '#E6CD93'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = '#2F66A3'; ctx.fillRect(x - w / 2 + 3, y - 12, 4, 24);
+  roundRect(x - w / 2, y - 15, w, 30, 9); ctx.fillStyle = 'rgba(7,18,30,.96)'; ctx.fill(); ctx.strokeStyle = S.momentumStats?.active ? '#FFE28A' : '#EFC977'; ctx.lineWidth = S.momentumStats?.active ? 1.8 : 1.5; ctx.stroke();
+  ctx.fillStyle = 'rgba(248,224,168,.42)'; ctx.fillRect(x - w / 2 + 8, y - 14.5, Math.max(0, w - 16), 1.2);
+  ctx.fillStyle = '#65D0BE'; ctx.fillRect(x - w / 2 + 4, y - 8, 2, 16);
   ctx.restore();
   if (mount) { const ic = use('坐骑徽记·' + TREASURE[mount].name, TREASURE[mount].icon); if (ic) drawFrame(ic, x - w / 2 + 17, y, 18, {center: true}); }
-  text(str, x + 3 + (mount ? 8 : 0), y + 1, NUM.troop, {kind: 'troop', family: NUMF, weight: 800, align: 'center', color: '#F5EFE2', layer: 'L6'});
+  const digitX=x+2+(mount?8:0);
+  ctx.save();ctx.font=`800 ${NUM.troop}px ${NUMF}`;ctx.textAlign='center';ctx.fillStyle='#302414';ctx.fillText(str,digitX,y+2);ctx.restore();
+  text(str, digitX, y, NUM.troop, {kind: 'troop', family: NUMF, weight: 800, align: 'center', color: '#FFF1C2', stroke:'#302414',strokeW:1.5,layer: 'L6'});
   // 部曲武装签（弓 / 火箭 / 连弩）：兵力牌左侧，换装时闪金
   const ax = x - w / 2 - 4 - aw;
-  ctx.save(); roundRect(ax, y - 10, aw, 20, 4); ctx.fillStyle = S.armsFlash > 0 ? `rgba(138,102,48,${.6 + .3 * Math.sin(S.armsFlash * 20)})` : 'rgba(21,36,58,.8)'; ctx.fill(); ctx.strokeStyle = 'rgba(201,164,92,.6)'; ctx.stroke(); ctx.restore();
+  ctx.save(); roundRect(ax, y - 10, aw, 20, 4); ctx.fillStyle = S.armsFlash > 0&&!L.reducedMotion ? `rgba(138,102,48,${.6 + .3 * Math.sin(S.armsFlash * 20)})` : 'rgba(21,36,58,.8)'; ctx.fill(); ctx.strokeStyle = 'rgba(201,164,92,.6)'; ctx.stroke(); ctx.restore();
   text(A.label, ax + aw / 2, y, TYPE.caption, {kind: 'ui', align: 'center', color: S.arms === 'bow' ? '#DCCBA6' : '#FFC98A', layer: 'L6'});
   S.armsTag = {x: ax + aw / 2, y};
   LABELS_DRAWN.push({kind:'troop',x:ax,y:y-16,w:x+w/2-ax,h:33});
@@ -1360,20 +1606,21 @@ function drawBossDecal() {
   const b = S.boss;
   const p = proj(0, b.z);
   const u = L.ppu * p.s;
-  const w=1.4*u,h=.13*u;drawFrame('g_platform',p.x,p.y+.24*u,.85*u);
-  // 预警地面：目标带
-  if (b.phase === 'warn' || b.phase === 'strike') for(const band of b.bands||[b.band]){
-    const [l,r]=band; const zA = b.z - .6, zB = -1.2;
-    const A = proj(l, zA), B = proj(r, zA), C = proj(r, zB), D = proj(l, zB);
-    const pulse = b.phase === 'warn' ? .22 + .18 * Math.sin(b.pt * 16) : .5;
-    ctx.save(); ctx.fillStyle = `rgba(178,58,43,${pulse})`; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.lineTo(D.x, D.y); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,190,170,.8)'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.stroke();
-    if (b.phase === 'warn') { const k = Math.min(1, b.pt / (BOSS_PATTERNS[b.person]?.warn||BOSS_T.warn)); const zc = zA + (zB - zA) * k; const E = proj(l, zc), F = proj(r, zc); ctx.setLineDash([]); ctx.strokeStyle = '#FFD7C8'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(E.x, E.y); ctx.lineTo(F.x, F.y); ctx.stroke(); }
-    ctx.restore();
-  }
-  if (b.phase === 'rec') { // 破绽
-    ctx.save(); ctx.strokeStyle = `rgba(230,205,147,${.5 + .4 * Math.sin(b.pt * 10)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(p.x, p.y - h * .6, w * .42, w * .15, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-  }
+  drawFrame('g_platform', p.x, p.y + .24 * u, .85 * u);
+  const warnDur = BOSS_PATTERNS[b.person]?.warn || BOSS_T.warn;
+  drawBossEnergyTelegraph(ctx, {
+    bands: b.bands || [b.band],
+    proj,
+    zA: b.z - .6,
+    zB: -3.2,
+    phase: b.phase,
+    progress: b.pt / warnDur,
+    t: S.t,
+    bossPt: b.pt,
+    bossPos: {x: p.x, y: p.y - .13 * u * .6},
+    bossUnit: u,
+    reducedMotion: L.reducedMotion,
+  });
 }
 const FLAG_DX = [-.13, -.05, .05, .13];
 function drawBoss() {
@@ -1418,11 +1665,26 @@ function drawSnakeTrail(w) {
   const n = 18, z1 = w.z, z0 = Math.max(w.z0, w.z - SNAKE.len);
   const pts = [];
   for (let i = 0; i <= n; i++) { const z = z0 + (z1 - z0) * i / n; const x = w.x0 + w.snake * SNAKE.amp * Math.sin((z - w.z0) * SNAKE.k); const p = proj(x, z); pts.push({x: p.x, y: p.y - .2 * L.ppu * p.s, s: p.s}); }
-  ctx.save(); ctx.lineCap = 'round';
+  // Pass 1: submit all trail sprites without interleaving Graphics nodes
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], k = i / n;
-    ctx.save();ctx.globalAlpha=.10+.35*k;drawFrame('g_snakeTrail',b.x,b.y,Math.max(5,(5+7*k)*b.s),{center:true,rot:Math.atan2(b.y-a.y,b.x-a.x)-Math.PI/2});ctx.restore();ctx.strokeStyle = `rgba(240,211,138,${(.08 + .35 * k).toFixed(3)})`; ctx.lineWidth = Math.max(1.5, (2 + 7 * k) * b.s);
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.save(); ctx.globalAlpha = .10 + .35 * k;
+    drawFrame('g_snakeTrail', b.x, b.y, Math.max(5, (5 + 7 * k) * b.s), {center: true, rot: Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2});
+    ctx.restore();
+  }
+  // Pass 2: batch golden stroke segments into 3 thickness tiers on a single Graphics node
+  ctx.save(); ctx.lineCap = 'round';
+  for (let band = 0; band < 3; band++) {
+    const i0 = Math.floor(band * n / 3) + 1, i1 = Math.floor((band + 1) * n / 3);
+    const km = (i0 + i1) / (2 * n), sm = pts[Math.min(pts.length - 1, Math.round((i0 + i1) / 2))].s;
+    ctx.strokeStyle = `rgba(240,211,138,${(.08 + .35 * km).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.5, (2 + 7 * km) * sm);
+    ctx.beginPath();
+    for (let i = i0; i <= i1 && i < pts.length; i++) {
+      ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -1433,30 +1695,42 @@ function drawWaves() {
     const p = proj(w.x+dx,w.z+dz); if (p.y < L.P0) continue;
     const u = L.ppu * p.s; const age = w.t;
     const life = w.boss ? 1 : 1 - (w.z - w.z0) / w.range;
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, life * 2.2) * w.alpha;
+    const burst=S.momentumStats.active&&w.source==='hero'&&!w.boss&&!w.growthPassive;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1,Math.min(1,life*2.2)*w.alpha*(burst?1.22:1));
     // Visual identity follows this projectile's launch weapon, never the current loadout.
     if(['liannu','jiguannu','yanlinggong'].includes(w.weaponId)&&!w.boss&&!w.growthPassive){
-      ctx.translate(p.x,p.y-.18*u);const len=Math.max(8,.20*u);ctx.strokeStyle='#E3F4EF';ctx.lineWidth=Math.max(1,1.8*p.s);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-len);ctx.stroke();ctx.fillStyle='#91D8E8';ctx.beginPath();ctx.moveTo(0,-len-3);ctx.lineTo(-3,-len+3);ctx.lineTo(3,-len+3);ctx.fill();ctx.globalAlpha*=.35;ctx.fillRect(-1,0,2,len*.45);ctx.restore();continue;
+      ctx.translate(p.x,p.y-.18*u);const len=Math.max(10,.24*u);
+      ctx.strokeStyle=burst?'rgba(255,212,119,.42)':'rgba(145,216,232,.36)';ctx.lineWidth=Math.max(3,4.2*p.s);ctx.beginPath();ctx.moveTo(0,len*.45);ctx.lineTo(0,-len);ctx.stroke();
+      ctx.strokeStyle='#E8F8F4';ctx.lineWidth=Math.max(1.2,1.9*p.s);ctx.beginPath();ctx.moveTo(0,len*.2);ctx.lineTo(0,-len);ctx.stroke();
+      ctx.fillStyle='#FFF8E2';ctx.beginPath();ctx.moveTo(0,-len-4);ctx.lineTo(-3.2*p.s,-len+2.5);ctx.lineTo(0,-len);ctx.lineTo(3.2*p.s,-len+2.5);ctx.closePath();ctx.fill();
+      ctx.restore();continue;
     }
     const f = M.frames[w.k]; if (!f) { ctx.restore(); continue; }
     let rot = 0;
     if (w.snake) { drawSnakeTrail({...w,x0:w.x0+dx,z0:w.z0+dz,z:w.z+dz}); const snakeDx = w.snake * SNAKE.amp * SNAKE.k * Math.cos((w.z - w.z0) * SNAKE.k); rot = Math.atan2(snakeDx * L.ppu * p.s, 1 * u * .3) * .8; }
+    if ((burst || S.tier >= 2) && w.source === 'hero' && !w.boss && !w.growthPassive) {
+      ctx.strokeStyle = burst ? 'rgba(255,224,140,.48)' : 'rgba(246,216,144,.32)';
+      ctx.lineWidth = Math.max(1.5, 2.5 * p.s);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y - .16 * u); ctx.lineTo(p.x, p.y + .06 * u); ctx.stroke();
+    }
     const hh = w.h * u * (w.grow ? 1 + age * w.grow * 3 : 1);
     if (w.wide) {
       const ww = w.wide * u * (w.grow ? 1 + age * w.grow * 3 : 1); const sc = Math.min(ww / f.r[2], hh*1.5/f.r[3]),drawW=f.r[2]*sc;
       ctx.translate(p.x, p.y - .18 * u); if (w.boss) ctx.scale(1, -1);
       const img = w.boss ? tinted(w.k, '#ff5a3c') : IMG[f.s];
       const [sx, sy] = w.boss ? [0, 0] : f.r;
-      ctx.drawImage(img, sx, sy, f.r[2], f.r[3], -drawW / 2, -f.r[3] * sc * .6, drawW, f.r[3] * sc * .75);
+      ctx.drawImage(img, sx, sy, f.r[2], f.r[3], -drawW / 2, -f.r[3] * sc * .6, drawW, f.r[3] * sc * (burst?.91:.75));
     } else {
       ctx.translate(p.x, p.y - .2 * u); ctx.rotate(rot);
       const sc = hh / f.r[3];
-      ctx.drawImage(IMG[f.s], ...f.r, -f.r[2] * sc / 2, -hh, f.r[2] * sc, hh);
+      ctx.drawImage(IMG[f.s], ...f.r, -f.r[2] * sc / 2, -hh, f.r[2] * sc, hh*(burst?1.24:1));
     }
     ctx.restore();
   }
   for (const f of S.fx) {
     const k = f.t / f.life;
+    if(f.k==='skill-pillars'){drawSkyPillars(ctx,{points:(f.points||[]).map(q=>{const p=proj(q.x,q.d-S.dist);return {...p,y:p.y-.12*L.ppu*p.s};}),age:f.t,life:f.life,style:f.style||'thunder',reducedMotion:L.reducedMotion});continue;}
+    if(f.k==='dodge-ring'){const p=proj(S.heroX,0),u=L.ppu;ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=(1-k)*.85;ctx.strokeStyle='#78F0DF';ctx.lineWidth=2.8*(1-k)+1;ctx.beginPath();ctx.ellipse(p.x,p.y,(.18+k*.38)*u,(.055+k*.11)*u,0,0,Math.PI*2);ctx.stroke();ctx.restore();continue;}
     if(f.k.startsWith('growth-')){drawGrowthImpact(ctx,{kind:f.k.slice(7),age:f.t,life:f.life,points:f.points.map(q=>{const p=proj(q.x,q.d-S.dist);return {...p,y:p.y-.18*L.ppu*p.s};})});continue;}
     if(f.k==='defeat-count'){
       // A grouped kill cue counts only hp-to-zero transitions, never ordinary hits.
@@ -1480,16 +1754,18 @@ function drawWaves() {
       ctx.beginPath(); ctx.ellipse(p.x, p.y, (.2 + k * .45) * u, (.06 + k * .13) * u, 0, 0, 7); ctx.stroke();
       ctx.globalAlpha = (1 - k) * .5; ctx.fillStyle = '#FFE6A6'; ctx.fillRect(p.x - 2, p.y - BODY.hero * u * 1.3 * (1 - k * .3), 4, BODY.hero * u * 1.3 * (1 - k * .3)); ctx.restore(); continue;
     }
-    if (f.k === 'burst') { // 火箭落点
-      const p = proj(f.x, f.z), u = L.ppu * p.s;
+    if (f.k === 'burst') { // 火箭落点：双层同心光晕，避免逐帧创建渐变对象
+      const p = proj(f.x, f.z), u = L.ppu * p.s, rx = f.h * u * (.6 + k), ry = f.h * u * (.3 + k * .5);
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k;
-      const gr = ctx.createRadialGradient(p.x, p.y - 4, 1, p.x, p.y - 4, f.h * u * (.6 + k)); gr.addColorStop(0, 'rgba(255,200,110,.95)'); gr.addColorStop(.5, 'rgba(255,120,40,.5)'); gr.addColorStop(1, 'rgba(255,90,30,0)');
-      ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(p.x, p.y - 4, f.h * u * (.6 + k), f.h * u * (.3 + k * .5), 0, 0, 7); ctx.fill(); ctx.restore(); continue;
+      ctx.fillStyle = 'rgba(255,120,40,.46)'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 4, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,216,130,.85)'; ctx.beginPath(); ctx.ellipse(p.x, p.y - 4, rx * .48, ry * .48, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore(); continue;
     }
     const p = proj(f.x, f.z); const u = L.ppu * p.s;
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k;
     drawFrame(f.k, p.x, p.y - .22 * u, f.h * u * (1 + k * .4), {center: true}); ctx.restore();
   }
+  drawImpactSparks(ctx, S.sparks || [], proj, L.ppu);
 }
 
 // ───────────────────────── HUD（L7） ─────────────────────────
@@ -1498,93 +1774,116 @@ function hudRect(name, x, y, w, h) { HUDR.push({name, x, y, w, h}); }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 function panel(x, y, w, h, o = {}) {
   ctx.save(); roundRect(x, y, w, h, o.r ?? 6); ctx.fillStyle = o.fill || 'rgba(21,36,58,.82)'; ctx.fill();
-  ctx.strokeStyle = o.stroke || 'rgba(201,164,92,.55)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+  ctx.strokeStyle = o.stroke || 'rgba(201,164,92,.55)'; ctx.lineWidth = o.lineWidth || 1; ctx.stroke();
+  if (w > 28 && !o.noHighlight) {
+    ctx.fillStyle = o.highlight || 'rgba(248,224,168,.38)';
+    ctx.fillRect(x + 8, y + 1, w - 16, 1.2);
+  }
+  ctx.restore();
 }
 function drawHUD() {
   HUDR = [];
-  const {W, row1, row2} = L;
-  // 顶部压暗，保证 HUD 在天空上可读
-  const g = ctx.createLinearGradient(0, 0, 0, L.hudBottom + 16);
-  g.addColorStop(0, 'rgba(14,24,38,.78)'); g.addColorStop(.75, 'rgba(14,24,38,.45)'); g.addColorStop(1, 'rgba(14,24,38,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, L.hudBottom + 16);
-  const cp=L.capsule;
-  // Row1：暂停 + 兵器签（图标 · 名 · 阶位 · 共鸣）
-  const y1 = row1.y + 2;
-  panel(12, y1, 32, 32, {r: 16}); ctx.fillStyle = '#E6CD93'; ctx.fillRect(23, y1 + 10, 3, 12); ctx.fillRect(30, y1 + 10, 3, 12);
-  hudRect('暂停', 12, y1, 32, 32);
+  const {W,header:{rowY:y1,chipX,chipWidth:chipW,secondY:y2}} = L;
+  // 顶部轻压暗，保证 HUD 在天空上可读且不侵占下方战场
+  const g = ctx.createLinearGradient(0, 0, 0, L.hudBottom + 8);
+  g.bands = 10;
+  g.addColorStop(0, 'rgba(14,24,38,.66)'); g.addColorStop(.75, 'rgba(14,24,38,.32)'); g.addColorStop(1, 'rgba(14,24,38,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, L.hudBottom + 8);
+  if(S.nightAid?.until>S.t){text('烽火援护 · '+Math.ceil(S.nightAid.until-S.t)+'秒',L.W/2,L.hudBottom+18,14,{align:'center',color:'#FFE5A4'});}
+  // Row1：暂停 + 兵器签（垂直居中，共鸣标签贴齐右缘中线不出格）
+  panel(12, y1, 30, 30, {r: 15}); ctx.fillStyle = '#E6CD93'; ctx.fillRect(22, y1 + 9, 3, 12); ctx.fillRect(28, y1 + 9, 3, 12);
+  hudRect('暂停', 12, y1, 30, 30);
   const Wp = WEAPONS[S.weapon];
-  const chipX = 52, chipW = Math.max(128,Math.min(300,cp.x-8-chipX));
-  panel(chipX, y1, chipW, 32, S.chipFlash > 0 ? {fill: `rgba(138,102,48,${.55 + .35 * S.chipFlash})`, stroke: '#FFE6A6'} : {});
-  S.chipPos = {x: chipX + 16, y: y1 + 16};
+  const chipBurst = !!S.momentumStats?.active;
+  panel(chipX, y1, chipW, 30, S.chipFlash > 0 ? {fill: `rgba(138,102,48,${.55 + .35 * S.chipFlash})`, stroke: '#FFE6A6', lineWidth: 1.5} : chipBurst ? {fill: 'rgba(32,44,62,.86)', stroke: '#FFE28A', lineWidth: 1.5, highlight: 'rgba(255,232,162,.62)'} : {fill: 'rgba(21,36,58,.76)'});
+  S.chipPos = {x: chipX + 15, y: y1 + 15};
   const icon = resolveBattleWeaponPresentation(S.weapon).icon;
-  ctx.save(); roundRect(chipX + 3, y1 + 3, 26, 26, 4); ctx.fillStyle = 'rgba(14,24,38,.9)'; ctx.fill(); ctx.restore();
-  if (icon) drawFrame(icon,chipX+16,y1+16,24/Math.max(1,M.frames[icon].r[2]/M.frames[icon].r[3]),{center:true,role:'hud_weapon',actorId:S.weapon});
-  text(Wp.label, chipX + 36, y1 + 12, TYPE.body, {color: '#F5EFE2'});
+  ctx.save(); roundRect(chipX + 3, y1 + 3, 24, 24, 4); ctx.fillStyle = 'rgba(14,24,38,.9)'; ctx.fill(); ctx.restore();
+  if (icon) drawFrame(icon,chipX+15,y1+15,22/Math.max(1,M.frames[icon].r[2]/M.frames[icon].r[3]),{center:true,role:'hud_weapon',actorId:S.weapon});
+  text(Wp.label, chipX + 33, y1 + 15, TYPE.body, {color: '#F5EFE2'});
   const lw = measure(Wp.label, TYPE.body);
   // 阶位：三枚菱形；刚升阶的那枚放大闪金
   for (let i = 0; i < TIER_MAX; i++) {
-    const dx = chipX + 36 + lw + 9 + i * 10, dy = y1 + 16, on = i < S.tier, pop = i === S.pipFlash && S.pipT > 0 ? 1 + S.pipT * 1.2 : 1;
+    const dx = chipX + 33 + lw + 8 + i * 9, dy = y1 + 15, on = i < S.tier, pop = !L.reducedMotion&&i === S.pipFlash && S.pipT > 0 ? 1 + S.pipT * 1.2 : 1;
     ctx.save(); ctx.translate(dx, dy); ctx.rotate(Math.PI / 4); ctx.scale(pop, pop);
-    ctx.fillStyle = on ? (pop > 1 ? '#FFE6A6' : '#D9B25A') : 'rgba(135,132,124,.5)'; ctx.fillRect(-2.8, -2.8, 5.6, 5.6); ctx.restore();
+    ctx.fillStyle = on ? (pop > 1 ? '#FFE6A6' : '#D9B25A') : 'rgba(135,132,124,.5)'; ctx.fillRect(-2.5, -2.5, 5, 5); ctx.restore();
   }
-  // 共鸣：本主随军=绿「共鸣·X」；盟主不上阵=金「盟约·X」；本主未随军=灰「X未随军」；长枪不显示
   const res = resonance(S.weapon);
   if (res.state !== 'none') {
     const nm = PEOPLE[res.who];
-    const [str, col] = res.state === 'on' ? ['共鸣·' + nm+' +25%', S.resFlash > 0 ? '#E8FFF0' : '#9FE0B8'] : res.state === 'pact' ? ['盟约·' + nm+' +50%', '#E6CD93'] : [nm + '未随军', '#C5C3BC'];
-    text(str, chipX + chipW - 8, y1 + 29, TYPE.caption, {align: 'right', color: col});
+    const [str, col] = res.state === 'on' ? ['共鸣+25%', S.resFlash > 0 ? '#E8FFF0' : '#9FE0B8'] : res.state === 'pact' ? ['盟约+50%', '#E6CD93'] : [nm + '未随军', '#A6B0B8'];
+    const pipsRight = chipX + 33 + lw + 8 + TIER_MAX * 9;
+    if (chipX + chipW - 8 - measure(str, 11) > pipsRight + 4) {
+      text(str, chipX + chipW - 8, y1 + 15, 11, {align: 'right', color: col});
+    }
   }
-  hudRect('兵器', chipX, y1, chipW, 32);
-  
-  // Row2：行军条 / 敌将牌（同一槽位同一高度）
-  const y2 = row2.y;
+  hudRect('兵器', chipX, y1, chipW, 30);
+
+  // Row2：紧凑行军条 / 敌将牌（40px 高，姓名/兵器/状态严格防重导出格）
   if (!S.boss) {
-    panel(12, y2 + 4, W - 24, 32);
-    text(S.stage, 22, y2 + 20, TYPE.body, {color: '#E6CD93'});
-    const bx0 = 22 + measure(S.stage, TYPE.body) + 12, bx1 = W - 30, by = y2 + 20;
-    ctx.save(); ctx.fillStyle = 'rgba(135,132,124,.45)'; roundRect(bx0, by - 3, bx1 - bx0, 6, 3); ctx.fill();
-    ctx.fillStyle = '#C9A45C'; roundRect(bx0, by - 3, (bx1 - bx0) * S.progress, 6, 3); ctx.fill();
-    for (const t of [.22, .41, .63, .8]) { ctx.fillStyle = t < S.progress ? '#8A6630' : '#DCCBA6'; ctx.fillRect(bx0 + (bx1 - bx0) * t - 1, by - 5, 2, 10); }
-    ctx.fillStyle = '#B23A2B'; ctx.beginPath(); ctx.arc(bx1, by, 6, 0, 7); ctx.fill(); ctx.strokeStyle = '#E6CD93'; ctx.lineWidth = 1.5; ctx.stroke();
-    const hx = bx0 + (bx1 - bx0) * S.progress; ctx.save(); ctx.translate(hx, by); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#6FA3D8'; ctx.fillRect(-4, -4, 8, 8); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(-4, -4, 8, 8); ctx.restore();
+    panel(12, y2 + 2, W - 24, 26, {fill: 'rgba(21,36,58,.74)'});
+    text(S.stage, 22, y2 + 15, TYPE.body, {color: '#E6CD93'});
+    const bx0 = 22 + measure(S.stage, TYPE.body) + 10, bx1 = W - 28, by = y2 + 15;
+    ctx.save(); ctx.fillStyle = 'rgba(135,132,124,.45)'; roundRect(bx0, by - 2.5, bx1 - bx0, 5, 2.5); ctx.fill();
+    ctx.fillStyle = '#C9A45C'; roundRect(bx0, by - 2.5, (bx1 - bx0) * S.progress, 5, 2.5); ctx.fill();
+    for (const t of [.22, .41, .63, .8]) { ctx.fillStyle = t < S.progress ? '#8A6630' : '#DCCBA6'; ctx.fillRect(bx0 + (bx1 - bx0) * t - 1, by - 4, 2, 8); }
+    ctx.fillStyle = '#B23A2B'; ctx.beginPath(); ctx.arc(bx1, by, 5, 0, 7); ctx.fill(); ctx.strokeStyle = '#E6CD93'; ctx.lineWidth = 1.5; ctx.stroke();
+    const hx = bx0 + (bx1 - bx0) * S.progress; ctx.save(); ctx.translate(hx, by); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#6FA3D8'; ctx.fillRect(-3.5, -3.5, 7, 7); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(-3.5, -3.5, 7, 7); ctx.restore();
     ctx.restore();
-    hudRect('行军条', 12, y2 + 4, W - 24, 32);
+    hudRect('行军条', 12, y2 + 2, W - 24, 26);
   } else {
-    const b = S.boss, done = b.phase === 'yield';
-    panel(12, y2, W - 24, 40, {fill: done ? 'rgba(21,36,58,.9)' : 'rgba(40,14,10,.86)', stroke: 'rgba(230,205,147,.7)'});
-    ctx.save(); roundRect(18, y2 + 5, 30, 30, 4); ctx.fillStyle = done ? '#2F66A3' : '#7A2419'; ctx.fill(); ctx.restore();
-    text(b.name[0], 33, y2 + 20, TYPE.title, {align: 'center', family: SERIF, weight: 900, color: '#F3EAD6'});
-    text(b.name, 56, y2 + 12, TYPE.title, {family: SERIF, weight: 900, color: '#F3EAD6'});
-    text(done ? '交锋结束' : b.weapon + ' · 敌将', 56 + measure(b.name, TYPE.title, SERIF) + 8, y2 + 13, TYPE.caption, {color: done ? '#9FE0B8' : '#C4BEB0'});
-    const hx0 = 56, hx1 = W - 24, hy0 = y2 + 26, segs = 5, gap = 3, sw = (hx1 - hx0 - gap * (segs - 1)) / segs;
+    const b = S.boss, done = b.phase === 'yield', warnBoss = b.phase === 'warn' || b.phase === 'strike';
+    panel(12, y2, W - 24, 40, {fill: done ? 'rgba(21,36,58,.86)' : 'rgba(40,14,10,.88)', stroke: warnBoss ? '#FF8D6B' : 'rgba(230,205,147,.75)', lineWidth: warnBoss ? 1.5 : 1, highlight: warnBoss ? 'rgba(255,154,128,.55)' : 'rgba(248,224,168,.42)'});
+    ctx.save(); roundRect(17, y2 + 6, 28, 28, 4); ctx.fillStyle = done ? '#2F66A3' : '#7A2419'; ctx.fill(); ctx.strokeStyle = 'rgba(246,216,152,.55)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+    text(b.name[0], 31, y2 + 20, 15, {align: 'center', family: SERIF, weight: 900, color: '#F3EAD6'});
+    text(b.name, 52, y2 + 13, 14, {family: SERIF, weight: 900, color: '#F3EAD6'});
+    const nameEnd = 52 + measure(b.name, 14, SERIF) + 8;
+    const tag = {idle: '对峙', warn: '蓄势', strike: '出招', rec: '破绽×2', reposition:'换阵', spent: '力竭', yield: CHAPTERS[options.chapter].allies.includes(b.person)?'结盟':CHAPTERS[options.chapter].visit.includes(b.person)?'寻访':CHAPTERS[options.chapter].capture.includes(b.person)?'收服':'胜利'}[b.phase]||'交锋';
+    const tagCol = b.phase === 'warn' || b.phase === 'strike' ? '#FF9A8A' : b.phase === 'rec' || b.phase === 'spent' ? '#9FE0B8' : b.phase === 'yield' ? '#9FE0B8' : '#C4BEB0';
+    const subStr = done ? '交锋结束' : b.weapon;
+    if (W - 22 - measure(tag, 12) - 8 > nameEnd + measure(subStr, 11)) {
+      text(subStr, nameEnd, y2 + 14, 11, {color: done ? '#9FE0B8' : '#C4BEB0'});
+    }
+    text(tag, W - 22, y2 + 14, 12, {align: 'right', color: tagCol});
+    const hx0 = 52, hx1 = W - 22, hy0 = y2 + 26, segs = 5, gap = 3, sw = (hx1 - hx0 - gap * (segs - 1)) / segs;
     for (let i = 0; i < segs; i++) {
       const x = hx0 + i * (sw + gap);
       const segHp = Math.max(0, Math.min(1, b.hp / b.max * 5 - i)), segTr = Math.max(0, Math.min(1, b.trail / b.max * 5 - i));
       ctx.fillStyle = 'rgba(14,24,38,.9)'; ctx.fillRect(x, hy0, sw, 7);
       ctx.fillStyle = '#F3EAD6'; ctx.fillRect(x, hy0, sw * segTr, 7);
       ctx.fillStyle = b.phase === 'rec' ? '#E6CD93' : '#B23A2B'; ctx.fillRect(x, hy0, sw * segHp, 7);
+      if (segHp > 0) { ctx.fillStyle = 'rgba(255,244,210,.45)'; ctx.fillRect(x, hy0, sw * segHp, 1.5); }
     }
-    const tag = {idle: '对峙', warn: '预警', strike: '出招', rec: '收势', reposition:'换阵', spent: '力竭', yield: CHAPTERS[options.chapter].allies.includes(b.person)?'结盟':CHAPTERS[options.chapter].visit.includes(b.person)?'寻访':CHAPTERS[options.chapter].capture.includes(b.person)?'收服':'胜利'}[b.phase]||'交锋';
-    text(tag, W - 24, y2 + 13, TYPE.caption, {align: 'right', color: b.phase === 'warn' || b.phase === 'strike' ? '#FF9A8A' : b.phase === 'rec' || b.phase === 'spent' ? '#E6CD93' : b.phase === 'yield' ? '#9FE0B8' : '#C4BEB0'});
     hudRect('敌将牌', 12, y2, W - 24, 40);
   }
-  // 宝物槽（典籍 / 器物 / 坐骑）+ 支援位：左侧竖列，压在路边草地
-  // 已佩戴 = 金框；本局试用 = 虚线框 + 角标「试」；一次性已用 = 压暗 + 角标「用」；空 = 单字槽名
-  let sy=L.P0+4;S.slotPos={};
-  for(const key of ['dian','qi','ma']){
-   const sl=S.slots[key],T=sl.id?TREASURE[sl.id]:null,trial=sl.st==='trial',used=key==='qi'&&sl.used;
-   panel(8,sy,38,42,{r:5,fill:sl.flash>0?'rgba(138,102,48,.94)':'rgba(21,36,58,.91)',stroke:trial?'#9FD7FF':T&&!used?'#E6CD93':'#69737A'});
-   if(sl.id&&!T)throw Error('render_resource:mapping_missing:treasure:'+sl.id);if(T){const tf=M.frames[T.icon];if(!tf)throw Error('render_resource:mapping_missing:'+T.icon);drawFrame(T.icon,27,sy+16,25/Math.max(1,tf.r[2]/tf.r[3]),{center:true,alpha:used?.5:1,role:'hud_treasure',actorId:sl.id});}else text(SLOT_CN[key],27,sy+16,13,{align:'center',color:'#ADB5B6',layer:'L7'});
-   text(T?T.name.slice(0,4):({dian:'典籍',qi:'器物',ma:'坐骑'})[key],27,sy+34,9,{align:'center',color:T?'#E6CD93':'#A5ADB1',layer:'L7'});
-   if(trial||used){ctx.fillStyle=trial?'#2F66A3':'#4C545B';ctx.fillRect(35,sy-2,14,14);text(trial?'试':'用',42,sy+5,9,{align:'center',color:'#fff',layer:'L7'});}
-   hudRect('宝物槽·'+SLOT_CN[key],8,sy,38,42);S.slotPos[key]={x:27,y:sy+16};sy+=48;
+  // 左侧仅展示实际已装备的宝物与支援小图标（彻底移除未装备的半透明空灰框）
+  let sy = L.P0 + (S.boss ? 6 : 2);
+  S.slotPos = {};
+  for (const key of ['dian', 'qi', 'ma']) {
+    const sl = S.slots[key], T = sl.id ? TREASURE[sl.id] : null;
+    if (!T) continue;
+    const trial = sl.st === 'trial', used = key === 'qi' && sl.used;
+    const tf = M.frames[T.icon]; if (!tf) throw Error('render_resource:mapping_missing:' + T.icon);
+    ctx.save();
+    panel(8, sy, 26, 26, {r: 5, fill: sl.flash > 0 ? 'rgba(138,102,48,.92)' : 'rgba(14,26,38,.76)', stroke: trial ? '#9FD7FF' : used ? 'rgba(128,142,152,.38)' : 'rgba(230,205,147,.65)', noHighlight: true});
+    drawFrame(T.icon, 21, sy + 13, 18 / Math.max(1, tf.r[2] / tf.r[3]), {center: true, alpha: used ? .45 : 1, role: 'hud_treasure', actorId: sl.id});
+    ctx.restore();
+    hudRect('宝物槽·' + SLOT_CN[key], 8, sy, 26, 26);
+    S.slotPos[key] = {x: 21, y: sy + 13};
+    sy += 30;
   }
-  const sp=S.support,cdk=Math.min(1,Math.max(0,sp.cd/(sp.id==='hua'?SUPPORT.cd:12)));
-  panel(8,sy,38,42,{r:5,fill:sp.flash>0?'rgba(63,140,100,.94)':'rgba(21,36,58,.91)',stroke:sp.id?'#E6CD93':'#69737A'});
-  const supportPortrait=(has('c20_portrait_'+sp.id)?'c20_portrait_':'g_portrait_')+sp.id;if(sp.id){const pf=M.frames[supportPortrait];if(!pf)throw Error('render_resource:mapping_missing:'+supportPortrait);drawFrame(supportPortrait,27,sy+16,25/Math.max(1,pf.r[2]/pf.r[3]),{center:true,role:'hud_support',actorId:sp.id});}else text('支',27,sy+16,13,{align:'center',color:'#ADB5B6',layer:'L7'});
-  text(sp.id?PEOPLE[sp.id]:'未编入',27,sy+34,9,{align:'center',color:sp.id?'#E6CD93':'#A5ADB1',layer:'L7'});
-  if(cdk>0){ctx.save();ctx.strokeStyle='#9FE0B8';ctx.lineWidth=2;ctx.beginPath();ctx.arc(27,sy+16,12,-Math.PI/2,-Math.PI/2+Math.PI*2*(1-cdk));ctx.stroke();ctx.restore();text(String(Math.ceil(sp.cd)),43,sy+5,9,{align:'center',color:'#FFF1BE',stroke:'#142334',layer:'L7'});}
-  hudRect('支援·'+(PEOPLE[sp.id]||'未编入'),8,sy,38,42);
+  const sp = S.support;
+  if (sp.id) {
+    const cdk = Math.min(1, Math.max(0, sp.cd / (sp.id === 'hua' ? SUPPORT.cd : 12)));
+    const supportPortrait = (has('c20_portrait_' + sp.id) ? 'c20_portrait_' : 'g_portrait_') + sp.id;
+    const pf = M.frames[supportPortrait]; if (!pf) throw Error('render_resource:mapping_missing:' + supportPortrait);
+    ctx.save();
+    panel(8, sy, 26, 26, {r: 5, fill: sp.flash > 0 ? 'rgba(63,140,100,.92)' : 'rgba(14,26,38,.76)', stroke: 'rgba(159,224,184,.72)', noHighlight: true});
+    drawFrame(supportPortrait, 21, sy + 13, 18 / Math.max(1, pf.r[2] / pf.r[3]), {center: true, role: 'hud_support', actorId: sp.id});
+    if (cdk > 0) { ctx.strokeStyle = '#9FE0B8'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(21, sy + 13, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - cdk)); ctx.stroke(); }
+    ctx.restore();
+    hudRect('支援·' + PEOPLE[sp.id], 8, sy, 26, 26);
+  }
 
 }
 
@@ -1597,6 +1896,164 @@ function flyTarget(to) {
   if (to && to.startsWith('slot:')) return S.slotPos && S.slotPos[to.slice(5)];
   return null;
 }
+function activeTacticInfo(){
+ if(!S)return null;
+ if(S.support?.id){
+  const id=S.support.id,sk=resolvePersonSkill(id,'support');
+  if(sk)return {...sk,icon:pick('c20_portrait_'+id,'g_portrait_'+id)};
+ }
+ for(const key of ['dian','qi','ma']){
+  const tid=S.slots[key]?.id;
+  if(tid&&TREASURE[tid]){
+   const sk=resolveTreasureSkill(tid);
+   if(sk)return {...sk,icon:TREASURE[tid].icon};
+  }
+ }
+ if(S.companions.length){
+  const cid=S.companions[0].id,sk=resolvePersonSkill(cid,'companion');
+  if(sk)return {...sk,icon:pick('c20_portrait_'+cid,'g_portrait_'+cid)};
+ }
+ return {...resolveDefaultTactic(),icon:null};
+}
+function skillLayout(sz){
+ const W=sz?.W||L?.W||390,H=sz?.H||L?.H||844,bottom=sz?.bottom||0;
+ const burst={cx:W-44,cy:H-bottom-78,r:29,x:W-76,y:H-bottom-110,w:64,h:64};
+ const info=activeTacticInfo();
+ const tactic={cx:W-108,cy:H-bottom-50,r:24,x:W-134,y:H-bottom-76,w:52,h:52};
+ return {burst,tactic,info};
+}
+function triggerBurstSkill(){
+ if(!S||S.ended)return false;
+ const ready=(S.momentumStats?.active&&(S.burstSkillCd||0)<=0)||(S.momentum?.charge||0)>=10;
+ if(!ready){
+  const cd=S.burstSkillCd||0;
+  toast(cd>0?`无双冷却中 · ${Math.ceil(cd)}秒`:`战意蓄力中 (${Math.floor(S.momentum?.charge||0)}/10) · 击破充能`,'info');
+  return false;
+ }
+ S.skillsUsed=(S.skillsUsed||0)+1;
+ S.burstSkillCd=8;
+ S.skillBtnFlash={which:'burst',age:0};
+ S.hapticPulse=(S.hapticPulse||0)+1;
+ if(!S.momentumStats?.active){
+  S.momentum.charge=0;S.momentum.until=S.t+6;
+  S.momentum.bursts=(S.momentum.bursts||0)+1;
+  S.momentumStats=momentumView(S.momentum,S.t);
+ }
+ S.shake=Math.max(S.shake,.38);
+ const hitDmg=Math.max(8,10*(S.growthStats?.damage||1)*(1+((options.lineup.weaponLevels[S.weapon]||1)-1)*TUNING.weaponLevelDamage));
+ const pts=[];
+ for(const e of S.ents){
+  const ez=e.d-S.dist;
+  if((e.type==='enemy'||e.type==='officer')&&!e.dead&&ez>=-1&&ez<=36){
+   hitEnt(e,hitDmg,{source:'hero',weaponId:S.weapon,breaker:true,color:'#FFD77A',attackId:'skill:burst:'+S.skillsUsed});
+   if(pts.length<6)pts.push({x:e.x,d:e.d});
+  }
+ }
+ let bossBreak=false;
+ if(S.boss&&!['spent','yield'].includes(S.boss.phase)){
+  bossBreak=S.boss.phase==='rec';
+  bossDamage(hitDmg*(bossBreak?1.35:1.2),0,{source:'hero',weaponId:S.weapon,color:'#FFD77A',attackId:'skill:burst:'+S.skillsUsed});
+  pts.push({x:0,d:S.dist+S.boss.z});
+ }
+ activeSource='hero';
+ wave({k:'f2_bladeWave',x:S.heroX,z:.5,speed:56,range:44,hw:1.0,pierce:99,dmg:0,h:.68,wide:2.9,color:'#FFD87A',growthPassive:true,growthScaled:true});
+ fx('ring',S.heroX,0,.6,.55);
+ if(pts.length)fx('skill-pillars',S.heroX,1,.5,.48,{points:pts,style:'burst'});
+ triggerCinema({kind:'burst',priority:3,title:bossBreak?'无双破绽 · 绝杀重创':'无双破阵',subtitle:bossBreak?'抓住敌将破绽 · 爆发重创！':'全军爆发 · 威力 +18% · 攻速 +12%',accentColor:'#F7B94B',life:1.7});
+ return true;
+}
+function triggerTacticSkill(){
+ if(!S||S.ended)return false;
+ if((S.tacticCd||0)>0){
+  toast(`战技整备中 · ${Math.ceil(S.tacticCd)}秒`,'info');
+  return false;
+ }
+ const info=activeTacticInfo();if(!info)return false;
+ S.skillsUsed=(S.skillsUsed||0)+1;
+ S.tacticCd=info.cooldown||10;
+ S.tacticMaxCd=S.tacticCd;
+ S.skillBtnFlash={which:'tactic',age:0};
+ S.hapticPulse=(S.hapticPulse||0)+1;
+ S.shake=Math.max(S.shake,.24);
+ const baseDmg=Math.max(6,8*(S.growthStats?.damage||1));
+ const cinemaKind=info.kind==='treasure'||info.style==='thunder'||info.style==='flame'||info.style==='breaker'?'burst':'support';
+
+ if(info.style==='heal'){
+  addTroops(6,'skill:'+info.id);
+  S.growthShield=Math.min((S.growthStats?.shield||0)+4,(S.growthShield||0)+4);
+  S.heroHitUntil=0;
+  fx('growth-shield',S.heroX,0,.65,.65,{points:[{x:S.heroX,d:S.dist}]});
+  fx('ring',S.heroX,0,.5,.55);
+  triggerCinema({kind:'support',priority:2,title:info.title,subtitle:info.subtitle,portraitKey:info.icon,accentColor:info.accentColor,life:1.55});
+  return true;
+ }
+ if(info.style==='command'){
+  addTroops(5,'skill:'+info.id);
+  S.growthShield=Math.min((S.growthStats?.shield||0)+3,(S.growthShield||0)+3);
+  S.volleyT=Math.min(S.volleyT,.02);S.burstLeft=Math.max(S.burstLeft||0,2);S.burstT=0;
+  fx('growth-power',S.heroX,0,.6,.65,{points:[{x:S.heroX,d:S.dist}]});
+  fx('ring',S.heroX,0,.52,.55);
+  triggerCinema({kind:cinemaKind,priority:2,title:info.title,subtitle:info.subtitle,portraitKey:info.icon,accentColor:info.accentColor,life:1.55});
+  return true;
+ }
+ if(info.style==='volley'){
+  S.volleyT=0;S.burstLeft=Math.max(S.burstLeft||0,2);S.burstT=0;
+  S.growthShield=Math.min((S.growthStats?.shield||0)+2,(S.growthShield||0)+2);
+  fx('growth-power',S.heroX,0,.5,.5,{points:[{x:S.heroX,d:S.dist}]});
+  triggerCinema({kind:'support',priority:2,title:info.title,subtitle:info.subtitle,portraitKey:null,accentColor:info.accentColor,life:1.45});
+  return true;
+ }
+ if(info.style==='raid'){
+  S.skillHasteUntil=S.t+3.5;
+  activeSource='hero';
+  for(const off of [-.11,.11]){
+   wave({k:'f2_spearWave',x:Math.max(-.68,Math.min(.68,S.heroX+off)),z:.4,speed:76,range:46,hw:.16,pierce:8,dmg:baseDmg*.95,h:.46,color:'#78EEDB',breaker:true,growthPassive:true,growthScaled:true});
+  }
+  if(S.boss&&!['spent','yield'].includes(S.boss.phase)){
+   bossDamage(baseDmg*.95,0,{source:'hero',weaponId:S.weapon,color:'#78EEDB',attackId:'skill:tactic:'+S.skillsUsed});
+  }
+  if(info.kind==='treasure')addTroops(3,'skill:'+info.id);
+  fx('ring',S.heroX,0,.55,.55);
+  triggerCinema({kind:'support',priority:2,title:info.title,subtitle:info.subtitle,portraitKey:info.icon,accentColor:info.accentColor,life:1.55});
+  return true;
+ }
+ if(info.style==='breaker'){
+  const targets=S.ents.filter(e=>(e.type==='enemy'||e.type==='officer')&&!e.dead&&e.d-S.dist>=-.5&&e.d-S.dist<=28).sort((a,b)=>a.d-b.d).slice(0,7);
+  for(const e of targets){
+   if(e.type==='enemy'&&!e.charge)e.d+=1.1;
+   hitEnt(e,baseDmg*1.15,{source:'hero',weaponId:S.weapon,breaker:true,armorMark:true,color:'#FFB870',attackId:'skill:tactic:'+S.skillsUsed});
+  }
+  let breakHit=false;
+  if(S.boss&&!['spent','yield'].includes(S.boss.phase)){
+   breakHit=S.boss.phase==='warn'||S.boss.phase==='rec';
+   bossDamage(baseDmg*(breakHit?1.5:1.1),0,{source:'hero',weaponId:S.weapon,color:'#FFB870',attackId:'skill:tactic:'+S.skillsUsed});
+  }
+  activeSource='hero';
+  wave({k:'f2_bladeWave',x:S.heroX,z:.5,speed:46,range:32,hw:.85,pierce:99,dmg:0,h:.58,wide:2.4,color:'#FFB870',growthPassive:true,growthScaled:true});
+  if(info.kind==='treasure')addTroops(3,'skill:'+info.id);
+  triggerCinema({kind:'burst',priority:2,title:breakHit?info.title+' · 破招':info.title,subtitle:breakHit?'重创敌将破绽 ×1.5！':info.subtitle,portraitKey:info.icon,accentColor:info.accentColor,life:1.55});
+  return true;
+ }
+
+ // thunder / flame
+ const targets=S.ents.filter(e=>(e.type==='enemy'||e.type==='officer')&&!e.dead&&e.d-S.dist>=0&&e.d-S.dist<=36).sort((a,b)=>a.d-b.d).slice(0,6);
+ const pts=[];
+ const col=info.style==='flame'?'#FF9E68':'#A9DCFF';
+ for(const e of targets){
+  e.armorUntil=Math.max(e.armorUntil||0,S.t+3.5);
+  hitEnt(e,baseDmg*1.1,{source:'hero',weaponId:S.weapon,breaker:true,armorMark:true,color:col,attackId:'skill:tactic:'+S.skillsUsed});
+  pts.push({x:e.x,d:e.d});
+ }
+ if(S.boss&&!['spent','yield'].includes(S.boss.phase)){
+  bossDamage(baseDmg*1.15,0,{source:'hero',weaponId:S.weapon,color:col,attackId:'skill:tactic:'+S.skillsUsed});
+  pts.push({x:0,d:S.dist+S.boss.z});
+ }
+ fx(info.style==='flame'?'growth-flame':'growth-thunder',S.heroX,1,.5,.55,{points:[{x:S.heroX,d:S.dist},...pts]});
+ if(pts.length)fx('skill-pillars',S.heroX,1,.55,.50,{points:pts,style:info.style});
+ if(info.kind==='treasure')addTroops(3,'skill:'+info.id);
+ triggerCinema({kind:cinemaKind,priority:2,title:info.title,subtitle:info.subtitle,portraitKey:info.icon,accentColor:info.accentColor,life:1.55});
+ return true;
+}
 function drawOverlayFx() {
   for (const f of S.fx) {
     if (f.k !== 'fly') continue;
@@ -1605,9 +2062,12 @@ function drawOverlayFx() {
     const k = f.t / f.life, q = 1 - (1 - k) * (1 - k);
     const x = sx + (tg.x - sx) * q, y = sy + (tg.y - sy) * q - Math.sin(k * Math.PI) * 40;
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .7 * (1 - k * .5);
-    const gr = ctx.createRadialGradient(x, y, 1, x, y, 20); gr.addColorStop(0, 'rgba(255,230,166,.9)'); gr.addColorStop(1, 'rgba(255,230,166,0)'); ctx.fillStyle = gr; ctx.fillRect(x - 20, y - 20, 40, 40); ctx.restore();
+    const gr = ctx.createRadialGradient(x, y, 1, x, y, 20); gr.bands = 6; gr.addColorStop(0, 'rgba(255,230,166,.9)'); gr.addColorStop(1, 'rgba(255,230,166,0)'); ctx.fillStyle = gr; ctx.fillRect(x - 20, y - 20, 40, 40); ctx.restore();
     if (f.icon) {const fr=M.frames[f.icon];if(!fr)throw Error('render_resource:mapping_missing:'+f.icon);drawFrame(f.icon,x,y,(26-k*6)/Math.max(1,fr.r[2]/fr.r[3]),{center:true,role:'pickup_fly',actorId:f.eventId});}
     else { ctx.save(); ctx.translate(x, y); ctx.rotate(-.6); ctx.fillStyle = '#FFB25A'; ctx.fillRect(-9, -1.5, 18, 3); ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(7, -4); ctx.lineTo(7, 4); ctx.fill(); ctx.restore(); }
+  }
+  if (S.cinema && S.cinema.age < S.cinema.life) {
+    drawCinemaBanner(ctx, {W: L.W, y: L.Z2[0] + 6, age: S.cinema.age, life: S.cinema.life, kind: S.cinema.kind, title: S.cinema.title, subtitle: S.cinema.subtitle, portraitKey: S.cinema.portraitKey, accentColor: S.cinema.accentColor, reducedMotion: L.reducedMotion});
   }
   // 印章：神兵归主（归）/ 收服（降）。48pt，位于 Z2 中部，不压 HUD
   const sl = S.seal; if (!sl) return;
@@ -1626,28 +2086,19 @@ function drawOverlayFx() {
 let SEALR = null;
 
 // ───────────────────────── 通告（L8） & 提示（Z4） ─────────────────────────
-function drawNotice() {
-  const b = S.boss; NOTICE = null;
-  if (!b || !(b.phase === 'warn' || b.phase === 'strike')) return;
-  const t = b.phase === 'warn' ? b.pt : BOSS_T.warn;
-  const inK = Math.min(1, t / .2);
-  const w=114,h=60,x=L.W-8-(w+8)*inK,y=L.Z2[0]+10;
-  panel(x,y,w,h,{r:5,fill:'rgba(122,36,25,.94)',stroke:'#DABC79'});
-  text(b.name+' · '+(b.phase==='warn'?'蓄势':'出招'),x+10,y+14,12,{color:'#FFF0D5',layer:'L8'});
-  const side=b.band[0]<-.5?'左路':b.band[1]>.5?'右路':'中路';
-  text((b.pattern||'横扫')+' · '+side,x+10,y+34,10,{color:'#FFD0BB',layer:'L8'});
-  ctx.fillStyle='#512B28';ctx.fillRect(x+10,y+49,w-20,4);ctx.fillStyle='#F0B18B';ctx.fillRect(x+10,y+49,(w-20)*Math.min(1,t/BOSS_T.warn),4);
-  NOTICE={x,y,w,h};
-}
+function drawNotice() { NOTICE = null; }
 let NOTICE = null, TOASTR = null;
 function drawToast() {
-  TOASTR = null; const t = S.toast; if (!t) return;
-  const a = Math.min(1, t.t / .12) * (1 - Math.max(0, t.t - 1.35) / .25);
-  const col = {good: '#2F66A3', bad: '#7A2419', gold: '#8A6630', info: '#2C3E4A'}[t.kind];
-  const w = Math.min(280, measure(t.str, TYPE.body) + 36), h = 32, x = (L.W - w) / 2, y = L.Z4[0] + 8;
-  ctx.save(); ctx.globalAlpha = a; roundRect(x, y, w, h, 16); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = 'rgba(230,205,147,.6)'; ctx.stroke();
-  text(t.str, L.W / 2, y + h / 2, TYPE.body, {align: 'center', color: '#F5EFE2', layer: 'L8'}); ctx.restore();
-  TOASTR = {x, y, w, h};
+  TOASTR = null; const t = S.toast; if (!t || S.cinema) return;
+  const a = Math.min(1, t.t / .12) * (1 - Math.max(0, t.t - 1.2) / .25);
+  if (a <= .02) return;
+  const col = {good: '#9FE0B8', bad: '#FF9A8A', gold: '#FFE49E', info: '#E0E8E6'}[t.kind];
+  const y = L.Z4[0] + 4;
+  ctx.save(); ctx.globalAlpha = a;
+  text(t.str, L.W / 2, y, 13, {align: 'center', color: col, stroke: 'rgba(10,18,28,.88)', strokeW: 3, layer: 'L8'});
+  ctx.restore();
+  const w = measure(t.str, 13) + 16;
+  TOASTR = {x: L.W / 2 - w / 2, y: y - 12, w, h: 24};
 }
 
 // ───────────────────────── 分区覆盖（调试） ─────────────────────────
@@ -1666,24 +2117,61 @@ let LABELS_DRAWN = [];
 const actorFrameKeys=new Map();
 function actorKeys(prefix){if(!actorFrameKeys.has(prefix))actorFrameKeys.set(prefix,Object.keys(M.frames).filter(k=>k.startsWith(prefix)&&!k.endsWith('_fingers')));return actorFrameKeys.get(prefix);}
 function companionViewZ(z){const mount=S.slots.ma.id;if(!mount||!Number.isFinite(z))return z;const v=resolveBattleWeaponPresentation(S.weapon,'run',mount),b=presentationBounds(v,.60*L.ppu,L.ppu);return Math.max(z,L.zAt(L.heroY+b.y-10));}
+const heroCameraExtentCache=new Map<string,[number,number]>();
+const companionActorCache=new Map<string,{keys:string[];refByKey:Record<string,number>}>();
 function actorCameraX(){
   // Pan the whole battlefield together: sprite margins never change collision X,
   // and warning bands/projectiles stay aligned with the same world coordinates.
   let left=Infinity,right=-Infinity;
-  const include=(keys,x,z,h,ref)=>{const s=L.c/(L.c+z),px=L.W/2+x*L.ppu*s;for(const k of keys){const f=M.frames[k];if(!f)continue;const scale=h*s/(ref?ref(k):f.bh||f.r[3]),w=f.r[2]*scale;left=Math.min(left,px-f.a[0]*w);right=Math.max(right,px+(1-f.a[0])*w);}};
+  const include=(keys,x,z,h,refMap)=>{const s=L.c/(L.c+z),px=L.W/2+x*L.ppu*s;for(const k of keys){const f=M.frames[k];if(!f)continue;const scale=h*s/(refMap?.[k]||f.bh||f.r[3]),w=f.r[2]*scale;left=Math.min(left,px-f.a[0]*w);right=Math.max(right,px+(1-f.a[0])*w);}};
   const mount=S.slots.ma.id;
-  for(const ph of ['run','wind','rel','rec','show'])for(let i=0;i<4;i++){const v=resolveBattleWeaponPresentation(S.weapon,ph,mount,i),b=presentationBounds(v,(mount?.60:BODY.hero)*L.ppu,L.ppu),x=L.W/2+S.heroX*L.ppu;left=Math.min(left,x+b.x);right=Math.max(right,x+b.x+b.w);}
+  const heroKey=`${S.weapon}:${mount||''}:${L.ppu}`;
+  let heroExt=heroCameraExtentCache.get(heroKey);
+  if(!heroExt){
+    let hLo=Infinity,hHi=-Infinity;
+    for(const ph of ['run','wind','rel','rec','show'])for(let i=0;i<4;i++){const v=resolveBattleWeaponPresentation(S.weapon,ph,mount,i),b=presentationBounds(v,(mount?.60:BODY.hero)*L.ppu,L.ppu);hLo=Math.min(hLo,b.x);hHi=Math.max(hHi,b.x+b.w);}
+    heroExt=[hLo,hHi];
+    if(heroCameraExtentCache.size>=128)heroCameraExtentCache.clear();
+    heroCameraExtentCache.set(heroKey,heroExt);
+  }
+  const hxPx=L.W/2+S.heroX*L.ppu;
+  left=Math.min(left,hxPx+heroExt[0]);right=Math.max(right,hxPx+heroExt[1]);
   const wall=S.ents.find(e=>e.type==='wall'&&e.d-S.dist<.4&&e.d+e.len-S.dist>-.4),slots=companionSlots(S.heroX,S.companions.length,wall?.side||0);
-  S.companions.forEach((c,i)=>{const actors=['run','wind','rel','rec'].flatMap(p=>[0,1,2,3].map(g=>resolveActorPresentation('ally',c.id,p,g)));include(actors.map(a=>a.frameKey),slots[i].x,companionViewZ(slots[i].z),BODY.companion*L.ppu,k=>actors.find(a=>a.frameKey===k).refH);});
+  S.companions.forEach((c,i)=>{
+    let cached=companionActorCache.get(c.id);
+    if(!cached){
+      const actors=['run','wind','rel','rec'].flatMap(p=>[0,1,2,3].map(g=>resolveActorPresentation('ally',c.id,p,g)));
+      const refByKey:Record<string,number>={};
+      for(const a of actors)refByKey[a.frameKey]=a.refH;
+      cached={keys:Array.from(new Set(actors.map(a=>a.frameKey))),refByKey};
+      companionActorCache.set(c.id,cached);
+    }
+    include(cached.keys,slots[i].x,companionViewZ(slots[i].z),BODY.companion*L.ppu,cached.refByKey);
+  });
   const lo=10-left,hi=L.W-10-right,shift=lo<=hi?Math.max(lo,Math.min(hi,0)):(lo+hi)/2;
   return L.W/2+(Number.isFinite(shift)?shift:0);
 }
+function drawMomentumGlow(){
+  const {W,H}=L,xStep=W*.11/6,yStep=Math.min(48,H*.07)/6;
+  const strength=L.reducedMotion?.54:.63+.17*Math.sin(S.t*5);
+  for(let i=0;i<6;i++){
+    const x=i*xStep,y=i*yStep,a=strength*(1-i/6)**2;
+    ctx.fillStyle=`rgba(239,${110+i*18},63,${a*.34})`;
+    ctx.beginPath();
+    addRectPath(0,y,W,yStep);
+    addRectPath(0,H-y-yStep,W,yStep);
+    addRectPath(x,6*yStep,xStep,H-12*yStep);
+    addRectPath(W-x-xStep,6*yStep,xStep,H-12*yStep);
+    ctx.fill();
+  }
+}
+
 function render() {
   if(options.diagnostic){visible={soldiers:0,companions:0,hero:0,enemies:0};ACTOR_POSES=[];}
   TXT = []; LABELS = []; LABELS_DRAWN = []; GATE_STAT = {unsettledHidden: 0, docked: 0}; SEALR = null;
   ctx.save();
-  if (S.shake > 0) ctx.translate((rnd() - .5) * 4 * S.shake, (rnd() - .5) * 4 * S.shake);
-  L.cx=actorCameraX();options.renderProbe?.('world');drawBackdrop(); drawGround(); drawEnemyWarnings(); drawWorld();options.renderProbe?.('waves'); drawWaves(); drawArrows();drawHostileShots();
+  if (S.shake > 0&&!L.reducedMotion) ctx.translate((rnd() - .5) * 4 * S.shake, (rnd() - .5) * 4 * S.shake);
+  L.cx=actorCameraX();options.renderProbe?.('world');drawBackdrop(); drawGround(); drawAmbientParticles(ctx,{W:L.W,H:L.H,P0:L.P0,heroX:S.heroX,heroY:L.heroY,t:S.t,dist:S.dist,speed:S.speed,burst:!!S.momentumStats?.active,hasBoss:!!S.boss,reducedMotion:L.reducedMotion}); drawEnemyWarnings(); drawWorld();options.renderProbe?.('waves'); drawWaves(); drawArrows();drawHostileShots();
   // L6 世界标签（高于特效）
   for (const l of [...LABELS].sort((a,b)=>(a.kind==='crate'?1:0)-(b.kind==='crate'?1:0))) {
     if (l.kind === 'gate') drawGateLabel(l);
@@ -1692,20 +2180,66 @@ function render() {
     else if (l.kind === 'boss') drawBossLabel(l);
   }
   drawEnemyIntents();
-  for (const [i,f] of S.fx.filter(f=>f.k==='crit').slice(-3).entries()) { const p = proj(f.x, f.z); ctx.save(); ctx.globalAlpha = 1 - f.t / f.life; text('−' + Number(f.v.toFixed(1)), p.x + 48, p.y - 60 * p.s * 2 - f.t * 30-i*22, NUM.delta, {kind: 'delta', family: NUMF, weight: 800, color: '#FFE6A6', stroke: 'rgba(60,20,10,.9)', strokeW: 3, layer: 'L6'}); ctx.restore(); }
+  for (const [i,f] of S.fx.filter(f=>f.k==='crit').slice(-3).entries()) { const p = proj(f.x, f.z); const pop = !L.reducedMotion && f.t < .14 ? 1.3 - (f.t / .14) * .3 : 1; ctx.save(); ctx.globalAlpha = 1 - f.t / f.life; text('−' + Number(f.v.toFixed(1)), p.x + 48, p.y - 60 * p.s * 2 - f.t * 30-i*22, Math.round(NUM.delta * pop), {kind: 'delta', family: NUMF, weight: 800, color: '#FFF0AC', stroke: 'rgba(60,20,10,.92)', strokeW: 3, layer: 'L6'}); ctx.restore(); }
   ctx.restore();
-  if (S.redFlash > 0) { const g = ctx.createRadialGradient(L.W / 2, L.H / 2, L.W * .3, L.W / 2, L.H / 2, L.H * .7); g.addColorStop(0, 'rgba(178,58,43,0)'); g.addColorStop(1, `rgba(178,58,43,${S.redFlash * .55})`); ctx.fillStyle = g; ctx.fillRect(0, 0, L.W, L.H); }
+  if(S.momentumStats.active){drawMomentumGlow();drawMomentumSpeedLines(ctx,{W:L.W,H:L.H,t:S.t,reducedMotion:L.reducedMotion});}
+  if (S.redFlash > 0&&!L.reducedMotion) { const g = ctx.createRadialGradient(L.W / 2, L.H / 2, L.W * .3, L.W / 2, L.H / 2, L.H * .7); g.bands = 8; g.addColorStop(0, 'rgba(178,58,43,0)'); g.addColorStop(1, `rgba(178,58,43,${S.redFlash * .55})`); ctx.fillStyle = g; ctx.fillRect(0, 0, L.W, L.H); }
   options.renderProbe?.('hud');drawHUD(); drawOverlayFx(); drawNotice(); drawToast();
-  drawMomentumStatus(ctx,{W:L.W,y:L.P0+4,...S.momentumStats});
-  drawGrowthStatus(ctx,{W:L.W,y:L.P0+4,damage:S.growthStats.damage*S.momentumStats.damage,speed:S.growthStats.speed*S.momentumStats.speed,shield:S.growthShield,effects:S.growthStats.effects,generalName:S.runGeneral?PEOPLE[S.runGeneral]:undefined});
-  if(S.growthNotices[0])drawGrowthPickup(ctx,{W:L.W,y:L.P0+78,age:S.t-S.growthNotices[0].at,...S.growthNotices[0]});
+  // 顶部极简增益微标（仅在存在增益/护盾时显示，无灰底框）
+  const atkPct=Math.max(0,Math.round(((S.growthStats?.damage||1)*(S.momentumStats?.damage||1)-1)*100));
+  const spdPct=Math.max(0,Math.round(((S.growthStats?.speed||1)*(S.momentumStats?.speed||1)-1)*100));
+  const shd=Math.max(0,Math.round(S.growthShield||0));
+  if(atkPct>0||spdPct>0||shd>0){
+   const parts=[];if(atkPct>0)parts.push('攻+'+atkPct+'%');if(spdPct>0)parts.push('速+'+spdPct+'%');if(shd>0)parts.push('盾'+shd);
+   text(parts.join(' · '),L.W-14,L.P0+12,11,{align:'right',color:'#EED6A3',stroke:'rgba(10,18,28,.85)',strokeW:2.5,layer:'L7'});
+  }
+  // 右上角纯净连破数字（无背景灰框）
+  const combo=S.momentumStats?.combo||0;
+  if(combo>=3){
+   const cAge=S.t-(S.momentum?.lastKill||0);
+   const cScale=!L.reducedMotion&&cAge>=0&&cAge<.22?1+.22*Math.sin(Math.PI*cAge/.22):1;
+   text('连破 ×'+combo,L.W-14,L.P0+(atkPct>0||spdPct>0||shd>0?28:14),Math.round(14*cScale),{align:'right',family:SERIF,weight:900,color:S.momentumStats?.active?'#FFE498':'#F3D89A',stroke:'rgba(18,12,8,.9)',strokeW:3,layer:'L7'});
+  }
+  // 高光横幅未显示时才展示轻量拾取提示
+  if(!S.cinema&&S.growthNotices[0])drawGrowthPickup(ctx,{W:L.W,y:L.P0+36,age:S.t-S.growthNotices[0].at,...S.growthNotices[0]});
+  // 右下角主动战技按钮（无双 + 武将/宝物技）
+  if(!S.ended){
+   const sk=skillLayout(L);
+   const charge=S.momentum?.charge||0,burstOn=!!S.momentumStats?.active;
+   const burstReady=(burstOn&&(S.burstSkillCd||0)<=0)||charge>=10;
+   const btns=[{
+    cx:sk.burst.cx,cy:sk.burst.cy,r:sk.burst.r,
+    label:burstOn?'无双':burstReady?'可释放':'无双',
+    glyph:'破',
+    progress:burstOn?Math.max(0,Math.min(1,(S.momentumStats.remaining||0)/6)):Math.min(1,charge/12),
+    ready:burstReady,active:burstOn,
+    cooldown:burstOn&&(S.burstSkillCd||0)>0?S.burstSkillCd:0,
+    accentColor:'#F7B94B',
+    ticks:10,
+    filledTicks:Math.min(10,Math.floor(charge)),
+    flashAge:S.skillBtnFlash?.which==='burst'?S.skillBtnFlash.age:undefined,
+   }];
+   if(sk.tactic&&sk.info){
+    btns.push({
+     cx:sk.tactic.cx,cy:sk.tactic.cy,r:sk.tactic.r,
+     label:sk.info.label,glyph:sk.info.glyph,
+     progress:(S.tacticCd||0)<=0?1:1-Math.min(1,S.tacticCd/(S.tacticMaxCd||sk.info.cooldown||10)),
+     ready:(S.tacticCd||0)<=0,
+     cooldown:S.tacticCd||0,
+     iconKey:sk.info.icon,
+     accentColor:sk.info.accentColor||(sk.info.kind==='support'?'#6CE0C6':'#F4C96B'),
+     flashAge:S.skillBtnFlash?.which==='tactic'?S.skillBtnFlash.age:undefined,
+    });
+   }
+   drawActionSkillButtons(ctx,btns,S.t,L.reducedMotion);
+  }
   if (showZones) drawZones();
 }
 
 
 function renderFrame(sz){
  if(!ctx)return true;
- L=layout(sz);L.capsule=sz.capsule||{x:L.W-8,y:0,w:0,h:0};const simSeed=seed;
+ L=layout(sz);const simSeed=seed;
  try{ctx.begin(L);render();ctx.end();return true;}
  catch(error){ctx.abortFrame?.();paused=true;soundQueue.length=0;renderFailure={message:String(error),stack:error?.stack||'',tick:Math.round(S.t*60),runId};throw error;}
  finally{seed=simSeed;}
@@ -1714,8 +2248,11 @@ L=layout(options.viewport||{W:390,H:844,top:0,bottom:0});newWorld('normal');
 return {get state(){return S;},get ledger(){return ledger;},get totals(){return {...totals};},
  move(x){if(renderFailure)return;if(Number.isFinite(x))S.targetX=Math.max(-.68,Math.min(.68,x));},cancel(){S.targetX=S.heroX;},
  step(dt=DT){if(paused)return;step(Math.min(DT,Math.max(0,dt)));},pause(value){paused=!!value;if(paused)soundQueue.length=0;},drainAudioEvents(){return soundQueue.splice(0);},clearAudioEvents(){soundQueue.length=0;},
+ skillLayout(sz){return skillLayout(sz);},
+ triggerBurstSkill(){return triggerBurstSkill();},
+ triggerTacticSkill(){return triggerTacticSkill();},
  render(sz){if(renderFailure)return false;return renderFrame(sz);},
  retryRender(sz){renderFailure=null;try{return renderFrame(sz);}catch{return false;}},
- snapshot(){return {runWeapons:[...S.runWeapons],companionEquipment:S.companions.map(c=>({id:c.id,weaponId:companionWeapon(c.id)||null})),blockedByWall:!!S.blockedByWall,momentum:momentumView(S.momentum,S.t),growth:{...S.growth,...S.growthStats,relics:[...S.growth.relics],shieldRemaining:S.growthShield,general:S.runGeneral,notices:S.growthNotices.map(n=>({...n}))},armyVolley:{last:S.volleyReadout||null,drawn:drawnArmyArrows,active:S.arrows.filter(a=>!a.done).reduce((n,a)=>n+(a.visuals||[]).filter(v=>!!volleyPoint(a,v)).length,0)},movementBounds:movementBounds(2),pendingBossGuards:S.pendingBossGuards.map(e=>({id:e.id,waveId:e.waveId})),teamFeet:teamFeet(),teamEnvelope:teamEnvelope(),teamEnvelopeFuture:teamEnvelope(2),enemyLifecycle:Object.values(S.enemyLifecycle),waveAccounting:Object.values(S.waveAccounting),pendingSquads:S.pendingSquads.map(e=>({waveId:e.waveId,remaining:e.remaining})),hostileShots:S.hostileShots.map(s=>({...s,entity:undefined})),chapter:options.chapter,formation:armyFormation(S.troopShown),t:S.t,dist:S.dist,teamHalf:teamHalf(),progressEligible:[...S.progressEligible],damageSources:{...S.damageSources},damageHistory:[...S.damageHistory],director:{accepted:director.accepted,deferred:director.deferred,minimumBudget:director.minimumBudget},telegraphs:director.active.map(t=>({...t})),phase:S.ended?(S.troops>0?'won':'lost'):S.boss?'boss':'run',x:S.heroX,target:S.targetX,troops:S.troops,weapon:S.weapon,tier:S.tier,arms:S.arms,companions:S.companions.map(c=>c.id),support:{...S.support},slots:S.slots,boss:S.boss?{...S.boss}:null,entities:S.ents.map(e=>({...e,charge:e.charge?{attackId:e.charge.attackId,subAttackId:e.charge.subAttackId,x:e.charge.x,z:e.charge.z,done:e.charge.done,releaseAt:e.charge.releaseAt,impactAt:e.charge.impactAt}:undefined,z:e.d-S.dist})),routeXP:S.routeXP||0,timing:{...S.timing},stats:S.stats,totals:{...totals},paused,threatBands:S.waves.filter(w=>w.boss&&!w.hitDone&&!w.spent).map(w=>w.band||S.boss?.band),runGot:[...S.runGot],defeatedOfficerIds:[...S.defeatedOfficerIds],defeatedBossId:S.defeatedBossId,log:[...S.log]};},
+ snapshot(){return {nightAid:{...S.nightAid,remaining:Math.max(0,S.nightAid.until-S.t)},peakTroops:S.peakTroops||S.troops,skillsUsed:S.skillsUsed||0,tacticReady:(S.tacticCd||0)<=0,burstSkillReady:((S.momentumStats?.active&&(S.burstSkillCd||0)<=0)||(S.momentum?.charge||0)>=10),runWeapons:[...S.runWeapons],companionEquipment:S.companions.map(c=>({id:c.id,weaponId:companionWeapon(c.id)||null})),blockedByWall:!!S.blockedByWall,momentum:momentumView(S.momentum,S.t),growth:{...S.growth,...S.growthStats,relics:[...S.growth.relics],shieldRemaining:S.growthShield,general:S.runGeneral,notices:S.growthNotices.map(n=>({...n}))},armyVolley:{last:S.volleyReadout||null,drawn:drawnArmyArrows,active:S.arrows.filter(a=>!a.done).reduce((n,a)=>n+(a.visuals||[]).filter(v=>!!volleyPoint(a,v)).length,0)},movementBounds:movementBounds(2),pendingBossGuards:S.pendingBossGuards.map(e=>({id:e.id,waveId:e.waveId})),teamFeet:teamFeet(),teamEnvelope:teamEnvelope(),teamEnvelopeFuture:teamEnvelope(2),enemyLifecycle:Object.values(S.enemyLifecycle),waveAccounting:Object.values(S.waveAccounting),pendingSquads:S.pendingSquads.map(e=>({waveId:e.waveId,remaining:e.remaining})),hostileShots:S.hostileShots.map(s=>({...s,entity:undefined})),chapter:options.chapter,formation:armyFormation(S.troopShown),t:S.t,dist:S.dist,teamHalf:teamHalf(),progressEligible:[...S.progressEligible],damageSources:{...S.damageSources},damageHistory:[...S.damageHistory],director:{accepted:director.accepted,deferred:director.deferred,minimumBudget:director.minimumBudget},telegraphs:director.active.map(t=>({...t})),phase:S.ended?(S.troops>0?'won':'lost'):S.boss?'boss':'run',x:S.heroX,target:S.targetX,troops:S.troops,weapon:S.weapon,tier:S.tier,arms:S.arms,companions:S.companions.map(c=>c.id),support:{...S.support},slots:S.slots,boss:S.boss?{...S.boss}:null,entities:S.ents.map(e=>({...e,charge:e.charge?{attackId:e.charge.attackId,subAttackId:e.charge.subAttackId,x:e.charge.x,z:e.charge.z,done:e.charge.done,releaseAt:e.charge.releaseAt,impactAt:e.charge.impactAt}:undefined,z:e.d-S.dist})),routeXP:S.routeXP||0,timing:{...S.timing},stats:S.stats,totals:{...totals},paused,threatBands:S.waves.filter(w=>w.boss&&!w.hitDone&&!w.spent).map(w=>w.band||S.boss?.band),runGot:[...S.runGot],defeatedOfficerIds:[...S.defeatedOfficerIds],defeatedBossId:S.defeatedBossId,log:[...S.log]};},
  get diagnostics(){return {actorPoses:ACTOR_POSES,renderFailure,logicalHero:1,bodyBudget:S.bodyBudget,counts:options.diagnostic?{logical_troops:S.troops,visible_friendly:visible.hero+visible.companions+visible.soldiers,visible_soldiers:visible.soldiers,visible_companions:visible.companions,visible_hero:visible.hero,display_limit:armyFormation(S.troopShown).count,active_enemies:S.ents.filter(e=>['enemy','officer'].includes(e.type)&&!e.dead).length+(S.boss?.hp>0?1:0),visible_enemies:visible.enemies,active_projectiles:S.waves.filter(w=>!w.spent).length+S.arrows.filter(a=>!a.done).length,count_scope:'body sprite rectangles submitted inside gameplay viewport, excludes zero alpha/dead enemies; occlusion not measured'}:null,texts:TXT,hud:HUDR,labels:LABELS_DRAWN,gate:GATE_STAT,used:Array.from(USED.entries())};}};
 }

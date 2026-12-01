@@ -92,7 +92,7 @@ def build(args, output):
         raise SystemExit(f"Unexpected target, AppID, or build stamp in {dest}")
     env = dict(os.environ, YILU_WECHAT_BUILD=str(dest.relative_to(ROOT)),
                YILU_WECHAT_EVIDENCE=str(evidence.relative_to(ROOT)), YILU_WECHAT_FFMPEG=ffmpeg)
-    subprocess.run(["node", str(PROFILE_TOOLS / "mobile-profile.mjs"), "1"], cwd=ROOT, env=env, check=True)
+    subprocess.run(["node", str(PROFILE_TOOLS / "mobile-profile.mjs"), "adaptive"], cwd=ROOT, env=env, check=True)
     subprocess.run(["node", str(PROFILE_TOOLS / "verify.mjs")], cwd=ROOT, env=env, check=True)
     print(f"WeChat package: {dest}\nEvidence: {evidence}\nBuild ID: {stamp['build_id']}")
 

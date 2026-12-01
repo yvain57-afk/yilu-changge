@@ -1,0 +1,58 @@
+{
+  "candidate": "build/wechat-0.14.2-2026120109-r2",
+  "fingerprint": "1aba3375972e20be7e6c6214a913d7fcc6b57bb42f7623036869e331ea76c2fc",
+  "types": [
+    {
+      "command": "npm run typecheck",
+      "exit": 0
+    },
+    {
+      "command": "npm run typecheck:core",
+      "exit": 0
+    }
+  ],
+  "targeted": {
+    "tests": 137,
+    "pass": 137,
+    "fail": 0,
+    "log": "targeted-r2.log"
+  },
+  "fast": {
+    "tests": 24,
+    "pass": 24,
+    "fail": 0,
+    "log": "fast-final.log",
+    "note": "Before the final menu atlas addition; final full suite includes these tests."
+  },
+  "full": {
+    "tests": 810,
+    "pass": 809,
+    "fail": 1,
+    "log": "full-r2.log",
+    "knownBaselineFailure": "tests/ios-playable.test.ts: 20 authored chapter timing target assertion",
+    "baselineComparison": "full-baseline-comparison.json",
+    "all20TimingMeasurementsIdentical": true
+  },
+  "protectedUI": {
+    "tests": 20,
+    "passed": 20,
+    "unchanged": true,
+    "sha256": "c86294a67e2ebc1ac91c70a2534e8f6c9a211c054efa4e4c1d6b368a5a449c88"
+  },
+  "nodeBudget": {
+    "scenarios": 36,
+    "peakActiveNodes": 183,
+    "peakDynamicTTF": 7,
+    "evidence": "native-paint-budget.json",
+    "method": "Actual view/paint with Cocos component mocks; not phone FPS"
+  },
+  "inputComparison": "input-comparison.json",
+  "resourceCoverage": "resource-menu-coverage.log",
+  "neon": {
+    "model": "gemini-4-neon-high",
+    "exitCode": 0,
+    "requestsThisTask": 1,
+    "plan": "neon-plan.md",
+    "finalDecisions": "docs/孤城夜守7.0.2-触控与启动改造-20261201.md"
+  }
+}

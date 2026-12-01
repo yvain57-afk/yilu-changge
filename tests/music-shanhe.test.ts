@@ -33,7 +33,10 @@ test('old saves keep progress, unknown fields and music opt-out; new volume surv
  assert.equal(b2.data.settings.musicVolume,.3);assert.equal(b2.data.best['trial-01'],88);assert.deepEqual(JSON.parse(mem.get(KEY)!).otherFeature,{n:42});
 });
 test('approved audio assets remain byte identical and mixer budgets stay unchanged',()=>{
- const audio=JSON.parse(fs.readFileSync('tests/fixtures/approved-audio-sha256.json','utf8'));
+ const before=JSON.parse(fs.readFileSync('evidence/MUSIC-SHANHE-20261004/workspace-before.json','utf8'));
+ // The original file also records historical gameplay/source hashes. Keep that
+ // evidence intact; later authorized combat/save changes use behavioral suites.
+ const audio=before.files.filter((row:{path:string})=>row.path.startsWith('assets/resources/audio/'));
  assert.ok(audio.length>0,'the approved audio baseline must not be empty');
  for(const row of audio)assert.equal(createHash('sha256').update(fs.readFileSync(row.path)).digest('hex'),row.sha256,row.path);
  assert.deepEqual(SOUND_LIMITS,{perKind:1,globalVoices:3,globalVolume:.65,startsPerSecond:12,minStartGapMs:25});

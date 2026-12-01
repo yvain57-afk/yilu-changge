@@ -127,3 +127,95 @@ test('earned weapon and treasure can be equipped directly from the actual victor
  assert.equal(new FormalStore(h.io).loadout().treasures.dian,'mengde');
  assert.ok(h.store.data.pendingRewardPresentation,'equipping does not dismiss or repeat the reward');
 });
+
+test('WeChat capsule pushes menu headers and home settings below capsule while keeping battle row1 aligned',()=>{
+ const h=host(1);
+ h.g.platform.windowMetrics={width:390,height:844,safe:{left:0,top:47,right:390,bottom:810},capsule:{left:296,top:50,right:383,bottom:82}};
+ h.g.show('home');
+ const settings=h.g.hits.find((x:any)=>x.id==='settings');
+ assert.ok(settings&&settings.y>=90,'home settings clears WeChat capsule bottom');
+ h.g.show('prepare');
+ const back=h.g.hits.find((x:any)=>x.id==='back');
+ assert.ok(back&&back.y>=90,'menu nav bar clears WeChat capsule bottom');
+ h.g.begin();
+ assert.equal(h.g.screen,'battle');
+ assert.ok(h.g.size.top<=50,'battle top stays aligned with capsule row');
+});
+
+test('home share invokes WeChat once, uses the same card as the capsule and preserves the save',()=>{
+ const h=host(0);
+ Object.defineProperty(h.g,'size',{value:{W:320,H:568,top:72,bottom:18}});
+ const {Platform}=actual(path.resolve(root,'../Platform.ts'));
+ const platform=h.g.platform;
+ Object.setPrototypeOf(platform,Platform.prototype);
+ h.g.show('home');
+ assert.ok(!h.g.hits.some((hit:any)=>hit.id==='share'));
+
+ const cards:unknown[]=[],menuCards:(()=>unknown)[]=[];
+ let menusShown=0;
+ const oldWx=(globalThis as any).wx;
+ (globalThis as any).wx={
+  shareAppMessage:(card:unknown)=>cards.push(card),
+  onShareAppMessage:(card:()=>unknown)=>menuCards.push(card),
+  showShareMenu:()=>menusShown++,
+ };
+ try{
+  platform.enableGameShareMenu();
+  platform.enableGameShareMenu();
+  assert.equal(menusShown,1);
+  assert.equal(menuCards.length,1);
+  h.g.show('home');
+  const [map,collection,share]=['chapters','collection','share'].map(id=>h.g.hits.find((hit:any)=>hit.id===id));
+  assert.ok(map.x+map.w<collection.x&&collection.x+collection.w<share.x&&share.x+share.w<=320);
+  assert.equal(share.label,'分享游戏');
+  assert.equal(cards.length,0);
+  const save=JSON.stringify(h.store.data);
+  h.click('share');
+  assert.deepEqual(cards,[menuCards[0]()]);
+  assert.match((cards[0] as {title:string}).title,/^一将成军/);
+  assert.equal(h.g.screen,'home');
+  assert.equal(JSON.stringify(h.store.data),save);
+ }finally{
+  if(oldWx===undefined)delete (globalThis as any).wx;
+  else (globalThis as any).wx=oldWx;
+ }
+});
+
+test('narrow WeChat capsule stacks the battle controls and moves the pause hit with them',()=>{
+ const h=host(1);
+ const {battleHeaderLayout}=actual(path.join(root,'MenuLayout.ts'));
+ h.g.platform.windowMetrics={width:320,height:695,safe:{left:0,top:48,right:320,bottom:680},capsule:{left:211,top:50,right:313,bottom:99}};
+ h.g.begin();
+ const {W,top,capsule}=h.g.size;
+ const layout=battleHeaderLayout(W,top,capsule);
+ const pause=h.g.hits.find((hit:any)=>hit.id==='pause');
+ assert.ok(pause?.y>=105);
+ assert.equal(pause.y,layout.rowY);
+ assert.equal(pause.w,48);
+ assert.ok(layout.secondY>=layout.rowY+30);
+ assert.ok(layout.chipX+layout.chipWidth<=W-12);
+ h.click('pause');
+ assert.equal(h.g.screen,'pause');
+ h.click('continue');
+ assert.equal(h.g.hits.find((hit:any)=>hit.id==='pause')?.y,pause.y);
+});
+
+test('camp opens both modes with usable, separate targets, and night inherits a legal weapon selection',()=>{
+ const h=host(10),g=h.g;
+ Object.defineProperty(g,'size',{value:{W:320,H:568,top:52,bottom:16,k:1}});
+ g.show('home');
+ const march=g.hits.find((x:any)=>x.id==='start'),night=g.hits.find((x:any)=>x.id==='night-watch');
+ assert.ok(march.y+march.h<=night.y);assert.ok(night.h>=48);
+ const completed=h.store.completed,initial=h.store.data.xp;
+ h.click('night-watch');h.reveal('night-gear');h.click('night-gear');
+ h.reveal('night-equip-guandao');h.click('night-equip-guandao');
+ assert.equal(g.screen,'nightBrief');h.click('night-depart');
+ assert.equal(g.screen,'night');assert.equal(g.night.weapons.ward,1);
+ g.renderNight=()=>{};
+ g.pauseNight();assert.ok(g.nightPaused);g.updateNight(1);assert.equal(g.night.elapsed,0);
+ g.nightAction('night-home');assert.equal(g.screen,'confirm');h.click('back');assert.equal(g.screen,'night');
+ g.nightAction('night-resume');assert.equal(g.nightPaused,false);
+ g.pauseNight();g.nightAction('night-home');h.click('night-retreat');
+ assert.equal(g.night,null);assert.equal(h.store.completed,completed);assert.equal(h.store.data.xp,initial);
+ h.click('start');assert.equal(g.screen,'prepare');assert.equal(h.store.loadout().startWeaponId,'guandao');
+});
