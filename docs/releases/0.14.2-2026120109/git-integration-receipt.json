@@ -1,0 +1,12 @@
+{
+  "parentMain": "9bdb444b022279cc02dd00439f3fad0025dad2f9",
+  "commit": "bc42379518addfb67591721d7167843e21a70629",
+  "branch": "codex/wechat-0.14.2-2026120109",
+  "buildFingerprint": "1aba3375972e20be7e6c6214a913d7fcc6b57bb42f7623036869e331ea76c2fc",
+  "buildInputsIdentical": 786,
+  "remotePush": "success",
+  "workspaceAndNormalIndexPreserved": true,
+  "fullArtLocalCommit": "a62082867d31ad0a8dd3e525eb777c996ab38945",
+  "sourceArtwork": "Preserved locally and in codex/wechat-0109-full-art-local; not in this transfer",
+  "pushLog": "git-push-main-runtime.log"
+}

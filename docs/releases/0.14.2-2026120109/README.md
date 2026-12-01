@@ -8,6 +8,6 @@
 
 本次以远端main的9bdb444为父提交整合，不覆盖原工作区或暂存区；786项构建输入与验收包逐项一致。保留远端main已有的tests/ios-playable.test.ts避墙测试逻辑（本地旧分支尚无此修改），额外针对该原件运行12项，11通过、关卡时长目标仍失败。没有删除或放宽断言。相关日志本机路径`.cache/wechat-build/night-control-20261201/git-main-existing-timing-test.log`。
 
-微信上传已按用户要求发起，目前等待开发者工具确认；任务ID `confirmation_upload_9d8f1298-ed99-4452-b326-48d1b53a1b95`。不把pending当成功。未提审、未发布。用户自行在后台设置体验版。上传后另补回执。
+微信上传已成功，官方任务状态success / execution_success；任务ID `confirmation_upload_9d8f1298-ed99-4452-b326-48d1b53a1b95`。Git代码已推送main，提交bc42379518addfb67591721d7167843e21a70629。未提审、未发布。用户自行在后台设置体验版。上传后另补回执。
 
 附构建/验证汇总和源码差异账本。账本中的.cache路径是本机证据，不属于Git文件；源码指纹不含测试和交接文档。

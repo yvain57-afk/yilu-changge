@@ -1,0 +1,34 @@
+{
+  "status": "uploaded_development_version",
+  "version": "0.14.2",
+  "buildNumber": "2026120109",
+  "buildId": "wechat-5f470da1ee77",
+  "codeFingerprint": "1aba3375972e20be7e6c6214a913d7fcc6b57bb42f7623036869e331ea76c2fc",
+  "appid": "wx1c79d88991602e7c",
+  "taskId": "confirmation_upload_9d8f1298-ed99-4452-b326-48d1b53a1b95",
+  "officialResult": {
+    "info": {
+      "size": {
+        "total": 29806792,
+        "packages": [
+          {
+            "name": "TOTAL",
+            "size": 29806792
+          },
+          {
+            "name": "main",
+            "size": 3169492
+          },
+          {
+            "name": "/subpackages/resources/",
+            "size": 26637300
+          }
+        ]
+      }
+    },
+    "success": true
+  },
+  "reviewSubmitted": false,
+  "published": false,
+  "experienceVersionSetBy": "user"
+}
